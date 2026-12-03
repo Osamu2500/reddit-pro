@@ -486,6 +486,7 @@ body:not([data-reddit-grid-cols='1']):not(.rg-page-post):not(.rg-page-wiki):not(
   align-items: start !important;
   align-content: start !important;
   justify-items: stretch !important;
+  position: relative !important;
   min-height: var(--rg-total-height, auto);
   width: 100% !important;
   box-sizing: border-box !important;
@@ -650,14 +651,14 @@ body:not([data-reddit-grid-cols='1'])
     [data-testid='post-list'],
     [data-testid='profile-feed'],
     [data-testid='search-results']
-  )
+  ):has(shreddit-post, article, .Post)
   > :is(shreddit-async-loader, faceplate-partial, [slot='more-posts'], [slot='load-more'], button[aria-label*='more posts' i]):last-child:not([data-rg-spent-sentinel='1']),
 body:not([data-reddit-grid-cols='1'])
   faceplate-batch:last-child
   > :is(shreddit-async-loader, faceplate-partial, [slot='more-posts'], [slot='load-more'], button[aria-label*='more posts' i]):last-child:not([data-rg-spent-sentinel='1']) {
   grid-column: 1 / -1 !important;
   width: 100% !important;
-  min-height: 100px !important;
+  min-height: 80px !important;
   display: flex !important;
   align-items: center !important;
   justify-content: center !important;
@@ -717,11 +718,60 @@ body:not([data-reddit-grid-cols='1'])
   display: contents !important;
 }
 
+/* SSR article tags wrapping shreddit-post must be transparent layout containers */
+body:not([data-reddit-grid-cols='1']) article:has(> shreddit-post),
+body:not([data-reddit-grid-cols='1']) article:has(> faceplate-tracker > shreddit-post),
+body:not([data-reddit-grid-cols='1']) article:has(shreddit-post) {
+  display: contents !important;
+  border: none !important;
+  border-bottom: none !important;
+  background: transparent !important;
+  padding: 0 !important;
+  margin: 0 !important;
+}
+
+body:not([data-reddit-grid-cols='1']) faceplate-tracker:has(shreddit-post) {
+  border: none !important;
+  border-bottom: none !important;
+  background: transparent !important;
+  padding-bottom: 0 !important;
+  margin-bottom: 0 !important;
+}
+
+/* Non-canonical duplicate post, hidden ad, and filtered post suppression */
+[data-rg-duplicate='true'],
+body:not([data-reddit-grid-cols='1']) [data-rg-duplicate='true'],
+body:not([data-reddit-grid-cols='1']) article[data-rg-duplicate='true'],
+body:not([data-reddit-grid-cols='1']) shreddit-post[data-rg-duplicate='true'],
+body:not([data-reddit-grid-cols='1']) faceplate-tracker[data-rg-duplicate='true'],
+body[data-reddit-grid-hide-promoted='true'] [data-reddit-grid-is-ad='true'],
+body[data-reddit-grid-hide-promoted='true'] shreddit-ad-post,
+body[data-reddit-grid-hide-promoted='true'] shreddit-post[ad-id],
+body[data-reddit-grid-hide-promoted='true'] shreddit-post:has(.promoted-tag),
+body[data-reddit-grid-hide-promoted='true'] faceplate-tracker:has([data-reddit-grid-is-ad='true'], shreddit-ad-post, [ad-id]),
+body[data-reddit-grid-hide-promoted='true'] article:has([data-reddit-grid-is-ad='true'], shreddit-ad-post, [ad-id], .promoted-tag),
+body[data-reddit-grid-hide-promoted='true'] article:has(> shreddit-ad-post),
+body[data-reddit-grid-hide-promoted='true'] article:has(> faceplate-tracker > shreddit-ad-post),
+.rg-filtered-out,
+faceplate-tracker:has(.rg-filtered-out),
+article:has(.rg-filtered-out) {
+  display: none !important;
+  grid-column: auto !important;
+  grid-row: auto !important;
+  width: 0 !important;
+  height: 0 !important;
+  min-height: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: none !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+
 /* All post cards, comments in feeds, and post wrappers take exactly 1 column and 100% width of their grid cell */
-body:not([data-reddit-grid-cols='1']) faceplate-tracker,
-body:not([data-reddit-grid-cols='1']) shreddit-post,
-body:not([data-reddit-grid-cols='1']) article,
-body:not([data-reddit-grid-cols='1']) shreddit-ad-post,
+body:not([data-reddit-grid-cols='1']) faceplate-tracker:not([data-rg-duplicate='true']):not(:has(.rg-filtered-out)),
+body:not([data-reddit-grid-cols='1']) shreddit-post:not([data-rg-duplicate='true']):not(.rg-filtered-out),
+body:not([data-reddit-grid-cols='1']) article:not(:has(shreddit-post)):not([data-rg-duplicate='true']):not(.rg-filtered-out),
 body:not([data-reddit-grid-cols='1']) shreddit-profile-comment,
 body:not([data-reddit-grid-cols='1'])
   :is(

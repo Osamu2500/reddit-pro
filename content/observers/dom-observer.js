@@ -448,20 +448,36 @@ window.RedditPro.DOMObserver = (function () {
       }
     }
 
-    if (!node.hasAttribute('data-rg-stable')) {
-      window.RedditPro.Masonry.processCard(node);
-    }
-
-    window.RedditPro.AudioObserver?.observeIn(node);
-
     if (
       settings.hidePromoted &&
-      (node.tagName.toLowerCase() === 'shreddit-ad-post' || node.hasAttribute('ad-id'))
+      (node.tagName.toLowerCase() === 'shreddit-ad-post' ||
+        node.hasAttribute('ad-id') ||
+        node.hasAttribute('data-ad-id') ||
+        node.hasAttribute('is-promoted') ||
+        node.getAttribute('data-promoted') === 'true' ||
+        node.getAttribute('data-is-promoted') === 'true' ||
+        node.classList?.contains('promoted-tag') ||
+        node.querySelector?.('.promoted-tag, [slot="sponsored"], shreddit-dynamic-ad-link') !== null)
     ) {
       node.setAttribute('data-reddit-grid-is-ad', 'true');
     } else if (!settings.hidePromoted) {
       node.removeAttribute('data-reddit-grid-is-ad');
     }
+
+    if (
+      node.hasAttribute('data-rg-duplicate') ||
+      window.RedditPro?.Masonry?.isDuplicatePost?.(node) ||
+      window.RedditPro?.Masonry?.isCardIgnoredOrHidden?.(node)
+    ) {
+      window.RedditPro?.Masonry?.suppressDuplicate?.(node);
+      return;
+    }
+
+    if (!node.hasAttribute('data-rg-stable')) {
+      window.RedditPro.Masonry.processCard(node);
+    }
+
+    window.RedditPro.AudioObserver?.observeIn(node);
 
     window.RedditPro.Filters?.applyToCard(node);
     window.RedditPro.StatsInjector?.queuePost(node);
@@ -504,6 +520,35 @@ window.RedditPro.DOMObserver = (function () {
     }
 
     if (node.matches(POST_SELECTOR)) {
+      if (node.tagName.toLowerCase() === 'article') {
+        const innerItem = node.querySelector?.(
+          'shreddit-post, shreddit-ad-post, [ad-id], [data-ad-id], .Post'
+        );
+        if (innerItem) {
+          node.setAttribute('data-rg-processed', 'true');
+          if (
+            window.RedditPro?.Masonry?.isDuplicatePost?.(innerItem) ||
+            window.RedditPro?.Masonry?.isCardIgnoredOrHidden?.(innerItem)
+          ) {
+            window.RedditPro?.Masonry?.suppressDuplicate?.(node);
+          } else {
+            const articleEl = /** @type {HTMLElement} */ (node);
+            if (articleEl.style) {
+              articleEl.style.setProperty('display', 'contents', 'important');
+            }
+            processPost(innerItem);
+          }
+          return;
+        }
+      }
+      if (
+        window.RedditPro?.Masonry?.isDuplicatePost?.(node) ||
+        window.RedditPro?.Masonry?.isCardIgnoredOrHidden?.(node)
+      ) {
+        window.RedditPro?.Masonry?.suppressDuplicate?.(node);
+        node.setAttribute('data-rg-processed', 'true');
+        return;
+      }
       node.setAttribute('data-rg-processed', 'true');
       node.setAttribute('data-rg-new', '1');
       isPreloading = false;
@@ -628,6 +673,7 @@ window.RedditPro.DOMObserver = (function () {
    */
   function findFeedSentinel(feed) {
     if (!feed) return null;
+    const hasPosts = feed.querySelector(POST_SELECTOR) !== null;
 
     // 1. High priority: Exact known IDs, slots, or feed query endpoints
     const specificCandidates = Array.from(
@@ -638,6 +684,9 @@ window.RedditPro.DOMObserver = (function () {
       if (el.hasAttribute('data-rg-spent-sentinel') || el.matches('[data-rg-spent-sentinel="1"]')) return false;
       if (el.closest('shreddit-post, article, .Post, shreddit-profile-comment')) return false;
       if (el.querySelector('shreddit-post, article, .Post')) return false;
+      if (!hasPosts && el.matches?.('shreddit-async-loader[bundlename*="feed" i]:not([slot*="more"]):not([slot*="load"])')) {
+        return false;
+      }
       return true;
     });
 
@@ -654,6 +703,9 @@ window.RedditPro.DOMObserver = (function () {
       if (el.hasAttribute('data-rg-spent-sentinel') || el.matches('[data-rg-spent-sentinel="1"]')) return false;
       if (el.closest('shreddit-post, article, .Post, shreddit-profile-comment')) return false;
       if (el.querySelector('shreddit-post, article, .Post')) return false;
+      if (!hasPosts && el.matches?.('shreddit-async-loader[bundlename*="feed" i]:not([slot*="more"]):not([slot*="load"])')) {
+        return false;
+      }
       const src = (el.getAttribute('src') || el.getAttribute('data-src') || '').toLowerCase();
       if (src && /(modal|dialog|hover-card|menu|banner|drawer|consent)/i.test(src)) return false;
       return true;
@@ -844,6 +896,7 @@ window.RedditPro.DOMObserver = (function () {
       setTimeout(() => {
         if (
           target.isConnected &&
+          !target.hasAttribute('data-rg-spent-sentinel') &&
           !target.querySelector(POST_SELECTOR) &&
           feed.querySelectorAll(POST_SELECTOR).length <= initialPostCount
         ) {
@@ -896,13 +949,20 @@ window.RedditPro.DOMObserver = (function () {
         (entries) => {
           for (const entry of entries) {
             if (entry.isIntersecting) {
+              const hasPosts = feed.querySelector(POST_SELECTOR) !== null;
+              if (hasPosts && typeof window !== 'undefined' && window.scrollY < 100) {
+                const rect = sentinel.getBoundingClientRect ? sentinel.getBoundingClientRect() : null;
+                if (rect && rect.top < 300) {
+                  return; // Sentinel is still at top of feed before cards are placed below it
+                }
+              }
               triggerNextFeedBatch();
             }
           }
         },
         {
           root: null,
-          rootMargin: '800px 0px',
+          rootMargin: '600px 0px',
           threshold: 0,
         }
       );
@@ -971,16 +1031,6 @@ window.RedditPro.DOMObserver = (function () {
             sep.style.setProperty('border', 'none', 'important');
           }
         });
-      feed.querySelectorAll('article:has(shreddit-post), faceplate-tracker:has(shreddit-post)').forEach((el) => {
-        const art = /** @type {any} */ (el);
-        if (art.style) {
-          art.style.setProperty('border', 'none', 'important');
-          art.style.setProperty('border-bottom', 'none', 'important');
-          art.style.setProperty('background', 'transparent', 'important');
-          art.style.setProperty('padding-bottom', '0px', 'important');
-          art.style.setProperty('margin-bottom', '0px', 'important');
-        }
-      });
     }
   }
 

@@ -79,17 +79,29 @@ window.RedditPro.Masonry = (function () {
       this.colHeights = new Float64Array(1);
       this.colTracks = new Uint32Array(1);
       this.colTracks.fill(1);
+      this.initialBaselineHeight = 0;
+      this.initialBaselineTrack = 1;
       this.cardPositions = new WeakMap();
+      this.cardRecords = new Map(); // id -> CardRecord
+      this.columnCards = [[]]; // col -> [id0, id1, ...]
+      this.cardIdMap = new WeakMap(); // Element -> id
+      this.nextCardId = 1;
     }
 
-    reset(columns, containerWidth, colGap = 12, rowGap = 12) {
+    reset(columns, containerWidth, colGap = 12, rowGap = 12, initialHeight = 0, initialTrack = 1) {
       this.columns = Math.max(1, columns);
       this.containerWidth = Math.max(0, containerWidth);
       this.colGap = Math.max(0, colGap);
       this.rowGap = Math.max(0, rowGap);
+      this.initialBaselineHeight = Math.max(0, initialHeight);
+      this.initialBaselineTrack = Math.max(1, initialTrack);
       this.colHeights = new Float64Array(this.columns);
+      this.colHeights.fill(this.initialBaselineHeight);
       this.colTracks = new Uint32Array(this.columns);
-      this.colTracks.fill(1);
+      this.colTracks.fill(this.initialBaselineTrack);
+      this.columnCards = Array.from({ length: this.columns }, () => []);
+      this.cardRecords.clear();
+      this.cardPositions = new WeakMap();
       const totalGaps = (this.columns - 1) * this.colGap;
       const usableWidth = Math.max(0, this.containerWidth - totalGaps);
       this.colWidth =
@@ -98,6 +110,83 @@ window.RedditPro.Masonry = (function () {
           : this.columns > 0
             ? Math.max(160, usableWidth / this.columns)
             : usableWidth;
+    }
+
+    setInitialBaseline(height, track) {
+      const newHeight = Math.max(0, height);
+      const newTrack = Math.max(1, track);
+      const deltaHeight = newHeight - this.initialBaselineHeight;
+      const deltaTrack = newTrack - this.initialBaselineTrack;
+      this.initialBaselineHeight = newHeight;
+      this.initialBaselineTrack = newTrack;
+
+      if (this.cardRecords.size === 0) {
+        this.colHeights.fill(this.initialBaselineHeight);
+        this.colTracks.fill(this.initialBaselineTrack);
+        return;
+      }
+
+      if (Math.abs(deltaHeight) > 0 || deltaTrack !== 0) {
+        // Top header size changed after cards were placed: shift all cards and tracks down smoothly
+        for (const record of this.cardRecords.values()) {
+          record.y = Math.max(0, record.y + deltaHeight);
+          record.track = Math.max(1, record.track + deltaTrack);
+          this.applyPlacementStyles(record.gridItem, record);
+        }
+        for (let i = 0; i < this.columns; i++) {
+          this.colHeights[i] = Math.max(0, this.colHeights[i] + deltaHeight);
+          this.colTracks[i] = Math.max(1, this.colTracks[i] + deltaTrack);
+        }
+      }
+    }
+
+    getCardId(card, gridItem) {
+      if (this.cardIdMap.has(card)) return this.cardIdMap.get(card);
+      if (gridItem && this.cardIdMap.has(gridItem)) return this.cardIdMap.get(gridItem);
+
+      const resolved = getPostId(card) || (gridItem ? getPostId(gridItem) : '');
+      const id = resolved ? resolved : `rg-card-${this.nextCardId++}`;
+      this.cardIdMap.set(card, id);
+      if (gridItem) this.cardIdMap.set(gridItem, id);
+      return id;
+    }
+
+    getCardRecord(card) {
+      const gridItem = card.closest ? card.closest('faceplate-tracker') || card : card;
+      const id = this.getCardId(card, gridItem);
+      const record = this.cardRecords.get(id) || this.cardPositions.get(card) || null;
+      if (record && record.card !== card && record.gridItem !== gridItem) {
+        return null;
+      }
+      return record;
+    }
+
+    applyPlacementStyles(gridItem, pos) {
+      if (!gridItem || !gridItem.style) return;
+      gridItem.setAttribute('data-rg-col', String(pos.col));
+      gridItem.setAttribute('data-rg-track', String(pos.track));
+      gridItem.setAttribute('data-rg-span', String(pos.span));
+      gridItem.setAttribute('data-rg-stable', '1');
+      gridItem.removeAttribute('data-rg-loading');
+
+      // Coordinate telemetry (preserved for diagnostics & inspection)
+      gridItem.style.setProperty('--rg-x', `${pos.x}px`);
+      gridItem.style.setProperty('--rg-y', `${pos.y}px`);
+      gridItem.style.setProperty('--rg-col', String(pos.col));
+      gridItem.style.setProperty('--rg-w', `${pos.width}px`);
+
+      // CSS Grid is strictly responsible for physical card placement.
+      // Remove any relative transform translation to prevent double-coordinate displacement.
+      gridItem.style.removeProperty('transform');
+      gridItem.style.setProperty('grid-row-end', `span ${pos.span}`, 'important');
+
+      if (this.columns > 1 && pos.col >= 0) {
+        gridItem.style.setProperty('grid-column-start', String(pos.col + 1), 'important');
+        gridItem.style.setProperty('grid-row-start', String(pos.track), 'important');
+      } else {
+        gridItem.style.removeProperty('grid-column-start');
+        gridItem.style.removeProperty('grid-row-start');
+      }
     }
 
     getShortestColumn() {
@@ -115,21 +204,29 @@ window.RedditPro.Masonry = (function () {
       return { col: minIdx, y: minY, track: this.colTracks[minIdx] || 1 };
     }
 
-    placeCard(card, height, customSpan) {
+    placeCard(card, height, customSpan, state = 'PROVISIONAL') {
+      if (isCardIgnoredOrHidden(card)) {
+        const gridItem = card.closest ? card.closest('faceplate-tracker') || card : card;
+        clearGridItem(gridItem, card);
+        applyIgnoredElementStyle(card, gridItem);
+        return null;
+      }
+
       const rowGap = this.rowGap || 12;
       const span = customSpan || Math.max(1, Math.ceil((height + rowGap) / (ROW_HEIGHT + rowGap)));
-      const existing = this.cardPositions.get(card);
+      const gridItem = card.closest ? card.closest('faceplate-tracker') || card : card;
+      const id = this.getCardId(card, gridItem);
+
+      const existing = this.cardRecords.get(id) || this.cardPositions.get(card);
       if (existing) {
-        const deltaHeight = height - existing.height;
-        const deltaSpan = span - existing.span;
-        existing.height = Math.round(height);
-        existing.span = span;
-        this.colHeights[existing.col] = Math.max(0, this.colHeights[existing.col] + deltaHeight);
-        this.colTracks[existing.col] = Math.max(1, this.colTracks[existing.col] + deltaSpan);
+        if (existing.card === card || existing.gridItem === gridItem) {
+          return this.updateCardHeight(card, height, customSpan, state);
+        }
+        // Non-canonical duplicate DOM element with same post ID: suppress safely
+        suppressDuplicateCard(card);
         return existing;
       }
 
-      const gridItem = card.closest ? card.closest('faceplate-tracker') || card : card;
       const savedColStr = gridItem.getAttribute ? gridItem.getAttribute('data-rg-col') : null;
       const savedCol = savedColStr !== null ? parseInt(savedColStr, 10) : -1;
       const isStable = gridItem.hasAttribute ? gridItem.hasAttribute('data-rg-stable') : false;
@@ -150,6 +247,9 @@ window.RedditPro.Masonry = (function () {
 
       const x = col * (this.colWidth + this.colGap);
       const pos = {
+        id,
+        card,
+        gridItem,
         col,
         x: Math.round(x),
         y: Math.round(y),
@@ -157,21 +257,168 @@ window.RedditPro.Masonry = (function () {
         span,
         width: Math.round(this.colWidth),
         height: Math.round(height),
+        state,
+        locked: true,
       };
+
       this.colHeights[col] = y + height + this.rowGap;
       this.colTracks[col] = track + span;
+      this.cardRecords.set(id, pos);
       this.cardPositions.set(card, pos);
+      if (!this.columnCards[col]) {
+        this.columnCards[col] = [];
+      }
+      this.columnCards[col].push(id);
+
+      this.applyPlacementStyles(gridItem, pos);
       return pos;
     }
 
+    updateCardHeight(card, newHeight, customSpan, state = 'MEASURED') {
+      const gridItem = card.closest ? card.closest('faceplate-tracker') || card : card;
+      const id = this.getCardId(card, gridItem);
+      const existing = this.cardRecords.get(id) || this.cardPositions.get(card);
+      if (!existing) {
+        return this.placeCard(card, newHeight, customSpan, state);
+      }
+      if (existing.card !== card && existing.gridItem !== gridItem) {
+        suppressDuplicateCard(card);
+        return existing;
+      }
+
+      const rowGap = this.rowGap || 12;
+      const span = customSpan || Math.max(1, Math.ceil((newHeight + rowGap) / (ROW_HEIGHT + rowGap)));
+      const deltaHeight = Math.round(newHeight) - existing.height;
+      const deltaSpan = span - existing.span;
+
+      existing.height = Math.round(newHeight);
+      existing.span = span;
+      existing.state = state;
+
+      this.applyPlacementStyles(gridItem, existing);
+
+      // If deltaHeight is negligible, return without shifting downstream
+      if (Math.abs(deltaHeight) < 1 && deltaSpan === 0) {
+        return existing;
+      }
+
+      const col = existing.col;
+      const colArray = this.columnCards[col] || [];
+      const cardIndex = colArray.indexOf(id);
+
+      // Downstream shift: ONLY mutate cards below this card in the SAME column
+      if (cardIndex >= 0) {
+        for (let i = cardIndex + 1; i < colArray.length; i++) {
+          const downstreamId = colArray[i];
+          const downstream = this.cardRecords.get(downstreamId);
+          if (downstream) {
+            downstream.y = Math.max(0, downstream.y + deltaHeight);
+            downstream.track = Math.max(1, downstream.track + deltaSpan);
+            this.applyPlacementStyles(downstream.gridItem, downstream);
+          }
+        }
+      }
+
+      this.colHeights[col] = Math.max(0, this.colHeights[col] + deltaHeight);
+      this.colTracks[col] = Math.max(1, this.colTracks[col] + deltaSpan);
+
+      return existing;
+    }
+
     removeCard(card) {
-      const existing = this.cardPositions.get(card);
+      const gridItem = card.closest ? card.closest('faceplate-tracker') || card : card;
+      const id = this.getCardId(card, gridItem);
+      const existing = this.cardRecords.get(id) || this.cardPositions.get(card);
       if (existing) {
-        this.colHeights[existing.col] = Math.max(
-          0,
-          this.colHeights[existing.col] - (existing.height + this.rowGap)
-        );
+        if (existing.card !== card && existing.gridItem !== gridItem) {
+          // This card is a duplicate copy, not the canonical element.
+          // Never remove the canonical element's placement!
+          return;
+        }
+        const col = existing.col;
+        const colArray = this.columnCards[col] || [];
+        const cardIndex = colArray.indexOf(id);
+        const deltaHeight = -(existing.height + this.rowGap);
+        const deltaSpan = -existing.span;
+
+        if (cardIndex >= 0) {
+          colArray.splice(cardIndex, 1);
+          for (let i = cardIndex; i < colArray.length; i++) {
+            const downstreamId = colArray[i];
+            const downstream = this.cardRecords.get(downstreamId);
+            if (downstream) {
+              downstream.y = Math.max(0, downstream.y + deltaHeight);
+              downstream.track = Math.max(1, downstream.track + deltaSpan);
+              this.applyPlacementStyles(downstream.gridItem, downstream);
+            }
+          }
+        }
+
+        this.colHeights[col] = Math.max(0, this.colHeights[col] + deltaHeight);
+        this.colTracks[col] = Math.max(1, this.colTracks[col] + deltaSpan);
+        this.cardRecords.delete(id);
         this.cardPositions.delete(card);
+      }
+    }
+
+    /**
+     * Auto-detects empty gaps and vertical voids within each column and shifts
+     * downstream posts upward to fill them.
+     * Crucially, all already loaded posts remain strictly locked to their assigned
+     * columns (column placement is 100% immutable and fixed).
+     */
+    compactAndFillGaps() {
+      if (this.columns <= 1) return;
+
+      for (let col = 0; col < this.columns; col++) {
+        const colArray = this.columnCards[col] || [];
+        let expectedTrack = this.initialBaselineTrack;
+        let expectedY = this.initialBaselineHeight;
+        let compactedIndex = 0;
+
+        while (compactedIndex < colArray.length) {
+          const id = colArray[compactedIndex];
+          const record = this.cardRecords.get(id);
+
+          // If record does not exist or element was removed from DOM or is ignored/hidden:
+          if (
+            !record ||
+            !record.card ||
+            !record.card.isConnected ||
+            isCardIgnoredOrHidden(record.card)
+          ) {
+            colArray.splice(compactedIndex, 1);
+            if (record) {
+              this.cardRecords.delete(id);
+              this.cardPositions.delete(record.card);
+              clearGridItem(record.gridItem, record.card);
+              if (record.gridItem?.style) {
+                record.gridItem.style.setProperty('display', 'none', 'important');
+              }
+            }
+            continue;
+          }
+
+          // Gap detection: check if there is an empty void above this card in this column
+          const trackDiff = record.track - expectedTrack;
+          const yDiff = record.y - expectedY;
+
+          if (trackDiff !== 0 || Math.abs(yDiff) > 1) {
+            // Gap detected! Shift this card upward to close the empty void
+            record.track = expectedTrack;
+            record.y = expectedY;
+            this.applyPlacementStyles(record.gridItem, record);
+          }
+
+          // Advance baseline for the next card in this column
+          expectedTrack += record.span;
+          expectedY += record.height + this.rowGap;
+          compactedIndex++;
+        }
+
+        // Update column track and height to reflect the compacted baseline
+        this.colTracks[col] = Math.max(this.initialBaselineTrack, expectedTrack);
+        this.colHeights[col] = Math.max(this.initialBaselineHeight, expectedY);
       }
     }
 
@@ -257,6 +504,319 @@ window.RedditPro.Masonry = (function () {
   let effectiveColumns = 0;
   let sidebarObserver = null;
   let activeObservedSidebar = null;
+
+  /**
+   * Resolves a canonical post ID from an element or its attributes.
+   * Handles t3_ IDs, permalinks, and data attributes.
+   * @param {Element | null} card
+   * @returns {string}
+   */
+  function getPostId(card) {
+    if (!card || card.nodeType !== 1) return '';
+    if (card.tagName.toLowerCase() === 'article') {
+      const innerPost = card.querySelector?.(
+        'shreddit-post, shreddit-ad-post, [ad-id], [data-ad-id]'
+      );
+      if (innerPost) return getPostId(innerPost);
+    }
+    const rawId =
+      card.id ||
+      card.getAttribute?.('id') ||
+      card.getAttribute?.('data-fullname') ||
+      card.getAttribute?.('data-post-id') ||
+      card.getAttribute?.('permalink') ||
+      '';
+
+    if (rawId) {
+      const idStr = String(rawId).trim();
+      const t3Match = idStr.match(/(t3_[a-z0-9_]+)/i);
+      if (t3Match) return t3Match[1];
+      const permalinkMatch = idStr.match(/\/comments\/([a-z0-9_]+)/i);
+      if (permalinkMatch) return `t3_${permalinkMatch[1]}`;
+      return idStr;
+    }
+
+    const link = card.querySelector?.('a[href*="/comments/"]');
+    if (link) {
+      const href = link.getAttribute('href') || '';
+      const match = href.match(/\/comments\/([a-z0-9_]+)/i);
+      if (match) return `t3_${match[1]}`;
+    }
+
+    const tracker = card.closest?.('faceplate-tracker');
+    if (tracker && tracker !== card) {
+      const trackerId = tracker.id || tracker.getAttribute?.('id') || '';
+      const t3Match = trackerId.match(/(t3_[a-z0-9_]+)/i);
+      if (t3Match) return t3Match[1];
+    }
+
+    return '';
+  }
+
+  /**
+   * Safely suppresses a duplicate post element without removing it from the DOM.
+   * Preserves event listeners, Lit custom element internals, and analytics.
+   * @param {Element} card
+   */
+  function suppressDuplicateCard(card) {
+    if (!card || card.nodeType !== 1) return;
+    const gridItem = card.closest?.('faceplate-tracker') || card;
+    const article = card.closest?.('article');
+
+    card.setAttribute('data-rg-duplicate', 'true');
+    gridItem.setAttribute('data-rg-duplicate', 'true');
+    if (article) article.setAttribute('data-rg-duplicate', 'true');
+
+    // Remove from CSS Grid flow completely
+    card.style.setProperty('display', 'none', 'important');
+    if (gridItem !== card) {
+      gridItem.style.setProperty('display', 'none', 'important');
+    }
+    if (article) {
+      article.style.setProperty('display', 'none', 'important');
+    }
+
+    // Clean up placement attributes and inline positioning styles
+    gridItem.removeAttribute('data-rg-stable');
+    gridItem.removeAttribute('data-rg-loading');
+    gridItem.removeAttribute('data-rg-span');
+    gridItem.removeAttribute('data-rg-col');
+    gridItem.removeAttribute('data-rg-track');
+    gridItem.style.removeProperty('grid-column-start');
+    gridItem.style.removeProperty('grid-row-start');
+    gridItem.style.removeProperty('grid-row-end');
+    gridItem.style.removeProperty('transform');
+    gridItem.style.removeProperty('--rg-x');
+    gridItem.style.removeProperty('--rg-y');
+    gridItem.style.removeProperty('--rg-w');
+    gridItem.style.removeProperty('--rg-col');
+
+    if (typeof observer !== 'undefined' && observer) {
+      observer.unobserve(card);
+      if (gridItem !== card) observer.unobserve(gridItem);
+    }
+    heightCache.delete(card);
+    heightCache.delete(gridItem);
+    resizeQueue.delete(card);
+    resizeQueue.delete(gridItem);
+  }
+
+  /**
+   * Checks if an element is a duplicate of an already registered post.
+   * @param {Element} el
+   * @param {string} [id]
+   * @returns {boolean}
+   */
+  function isDuplicatePost(el, id) {
+    if (!el || el.nodeType !== 1) return false;
+    if (el.hasAttribute('data-rg-duplicate') || el.closest?.('[data-rg-duplicate="true"]')) {
+      return true;
+    }
+    const postId = id || getPostId(el);
+    if (!postId) return false;
+    const existing = geometry.cardRecords.get(postId);
+    if (!existing) return false;
+    const gridItem = el.closest('faceplate-tracker') || el;
+    return existing.card !== el && existing.gridItem !== gridItem;
+  }
+
+  /**
+   * Checks if a card should be completely excluded from masonry placement
+   * (promoted ads when hidden, filtered posts, duplicates, or wrapper articles).
+   * @param {Element | null} card
+   * @param {any} [s]
+   * @returns {boolean}
+   */
+  function isCardIgnoredOrHidden(card, s) {
+    if (!card || card.nodeType !== 1 || typeof card.getAttribute !== 'function') {
+      return false;
+    }
+    if (card.hasAttribute('data-rg-duplicate') || card.closest?.('[data-rg-duplicate="true"]')) {
+      return true;
+    }
+
+    const settings = s || (window.RedditPro.Settings ? window.RedditPro.Settings.get() : {});
+    const hidePromoted = settings.hidePromoted !== false;
+
+    if (card.tagName.toLowerCase() === 'article') {
+      const isDuplicateArticle =
+        card.hasAttribute('data-rg-duplicate') ||
+        card.querySelector?.('[data-rg-duplicate="true"]');
+      if (isDuplicateArticle) {
+        card.style.setProperty('display', 'none', 'important');
+        return true;
+      }
+
+      const innerPost = card.querySelector?.(
+        'shreddit-post, shreddit-ad-post, [ad-id], [data-ad-id], [data-promoted="true"], .Post'
+      );
+      if (innerPost) {
+        if (
+          isDuplicatePost(innerPost) ||
+          innerPost.hasAttribute('data-rg-duplicate') ||
+          (hidePromoted && isCardIgnoredOrHidden(innerPost, settings))
+        ) {
+          card.style.setProperty('display', 'none', 'important');
+          return true;
+        }
+        card.style.setProperty('display', 'contents', 'important');
+        return true;
+      }
+      if (!card.querySelector?.('.Post, [data-testid="post-container"]')) {
+        return true;
+      }
+    }
+
+    const gridItem = card.closest?.('faceplate-tracker') || card;
+    if (
+      card.classList?.contains('rg-filtered-out') ||
+      gridItem.classList?.contains('rg-filtered-out')
+    ) {
+      return true;
+    }
+
+    if (hidePromoted) {
+      const tag = card.tagName.toLowerCase();
+      if (
+        tag === 'shreddit-ad-post' ||
+        card.hasAttribute('ad-id') ||
+        card.hasAttribute('data-ad-id') ||
+        card.hasAttribute('is-promoted') ||
+        card.getAttribute('data-promoted') === 'true' ||
+        card.getAttribute('data-is-promoted') === 'true' ||
+        card.getAttribute('data-reddit-grid-is-ad') === 'true' ||
+        gridItem.getAttribute?.('data-reddit-grid-is-ad') === 'true' ||
+        gridItem.hasAttribute?.('ad-id') ||
+        gridItem.hasAttribute?.('data-ad-id') ||
+        gridItem.hasAttribute?.('is-promoted') ||
+        gridItem.getAttribute?.('data-promoted') === 'true' ||
+        card.classList?.contains('promoted-tag') ||
+        (tag !== 'shreddit-post' &&
+          card.querySelector?.(
+            'shreddit-ad-post, [ad-id], [data-ad-id], .promoted-tag, [slot="sponsored"], shreddit-dynamic-ad-link'
+          ) !== null)
+      ) {
+        const article = card.closest?.('article') || (tag === 'article' ? card : null);
+        if (article) article.style.setProperty('display', 'none', 'important');
+        return true;
+      }
+    }
+
+    if (
+      card.hidden ||
+      gridItem.hidden ||
+      card.style.display === 'none' ||
+      gridItem.style.display === 'none'
+    ) {
+      return true;
+    }
+
+    return false;
+  }
+
+  /**
+   * Safely hides an ignored or suppressed element, or sets display: contents if it's
+   * a legitimate article wrapper around a non-duplicate, non-ad post.
+   * @param {Element} el
+   * @param {Element} [gridItem]
+   */
+  function applyIgnoredElementStyle(el, gridItem) {
+    if (!el || !el.style) return;
+    const item = gridItem && gridItem.style ? gridItem : el;
+    const isDuplicate =
+      el.hasAttribute?.('data-rg-duplicate') ||
+      el.querySelector?.('[data-rg-duplicate="true"]') ||
+      item.hasAttribute?.('data-rg-duplicate');
+
+    if (
+      el.tagName?.toLowerCase() === 'article' &&
+      el.querySelector?.('shreddit-post') &&
+      !isDuplicate
+    ) {
+      el.style.setProperty('display', 'contents', 'important');
+    } else {
+      if (item.style) item.style.setProperty('display', 'none', 'important');
+      if (el.style) el.style.setProperty('display', 'none', 'important');
+    }
+  }
+
+  /**
+   * Deduplicates candidate posts in the feed so that exactly one canonical
+   * element per post ID participates in masonry grid placement.
+   * Non-canonical duplicates are marked with data-rg-duplicate="true" and display: none.
+   * @param {Element[]} candidates
+   * @returns {Element[]} Array of canonical cards
+   */
+  function filterCanonicalPosts(candidates) {
+    if (!candidates || candidates.length === 0) return [];
+    const canonicalMap = new Map();
+    const duplicates = [];
+
+    for (const card of candidates) {
+      if (!card || card.nodeType !== 1) continue;
+      if (isCardIgnoredOrHidden(card)) {
+        const gridItem = card.closest?.('faceplate-tracker') || card;
+        if (geometry.getCardRecord(card)) {
+          geometry.removeCard(card);
+        }
+        clearGridItem(gridItem, card);
+        applyIgnoredElementStyle(card, gridItem);
+        continue;
+      }
+
+      const id = getPostId(card);
+      if (!id) {
+        canonicalMap.set(card, card);
+        continue;
+      }
+
+      if (!canonicalMap.has(id)) {
+        const existingRecord = geometry.cardRecords.get(id);
+        if (existingRecord) {
+          const gridItem = card.closest('faceplate-tracker') || card;
+          if (existingRecord.card !== card && existingRecord.gridItem !== gridItem) {
+            duplicates.push(card);
+            continue;
+          }
+        }
+        canonicalMap.set(id, card);
+      } else {
+        const existing = canonicalMap.get(id);
+        const existingRecord = geometry.cardRecords.get(id);
+
+        let canonical = existing;
+        let duplicate = card;
+
+        if (existingRecord) {
+          const gridItem = card.closest('faceplate-tracker') || card;
+          if (existingRecord.card === card || existingRecord.gridItem === gridItem) {
+            canonical = card;
+            duplicate = existing;
+          } else {
+            canonical = existing;
+            duplicate = card;
+          }
+        } else {
+          // Neither is placed yet. Prefer direct child of feed/batch over article-nested post
+          const currentInArticle = card.closest('article') !== null;
+          const existingInArticle = existing.closest('article') !== null;
+          if (existingInArticle && !currentInArticle) {
+            canonical = card;
+            duplicate = existing;
+          }
+        }
+
+        canonicalMap.set(id, canonical);
+        duplicates.push(duplicate);
+      }
+    }
+
+    for (const dup of duplicates) {
+      suppressDuplicateCard(dup);
+    }
+
+    return Array.from(canonicalMap.values());
+  }
 
   /**
    * Calculates the number of responsive columns that fit within the container.
@@ -468,40 +1028,50 @@ window.RedditPro.Masonry = (function () {
   }
 
   function getGridRowGap(element) {
+    if (geometry.rowGap > 0) return geometry.rowGap;
     const grid = getGridContainer(element);
     return grid ? parseFloat(getComputedStyle(grid).rowGap) || 0 : 0;
   }
 
   function hasMultipleGridColumns(element) {
+    if (geometry.columns > 1) return true;
     const grid = getGridContainer(element);
     if (!grid) return true;
-    const columns = getComputedStyle(grid).gridTemplateColumns.trim();
+    const columns = (getComputedStyle(grid).gridTemplateColumns || '').trim();
     return columns ? columns.split(/\s+/).length > 1 : false;
   }
 
   function clearGridItem(gridItem, card) {
-    gridItem.style.removeProperty('grid-row-end');
-    gridItem.style.removeProperty('grid-column-start');
-    gridItem.style.removeProperty('grid-row-start');
-    gridItem.style.removeProperty('--rg-x');
-    gridItem.style.removeProperty('--rg-y');
-    gridItem.style.removeProperty('--rg-w');
-    gridItem.style.removeProperty('--rg-col');
-    gridItem.removeAttribute('data-rg-span');
-    gridItem.removeAttribute('data-rg-col');
-    gridItem.removeAttribute('data-rg-track');
-    gridItem.removeAttribute('data-rg-stable');
-    gridItem.removeAttribute('data-rg-loading');
-    heightCache.delete(card);
-    geometry.removeCard(card);
-
-    // Clean up media listeners
-    const cleanups = mediaListeners.get(card);
-    if (cleanups) {
-      cleanups.forEach((fn) => fn());
-      mediaListeners.delete(card);
+    if (!gridItem) return;
+    if (gridItem.style) {
+      gridItem.style.removeProperty('grid-row-end');
+      gridItem.style.removeProperty('grid-column-start');
+      gridItem.style.removeProperty('grid-row-start');
+      gridItem.style.removeProperty('transform');
+      gridItem.style.removeProperty('--rg-x');
+      gridItem.style.removeProperty('--rg-y');
+      gridItem.style.removeProperty('--rg-w');
+      gridItem.style.removeProperty('--rg-col');
     }
-    imgListeners.delete(card);
+    if (gridItem.removeAttribute) {
+      gridItem.removeAttribute('data-rg-span');
+      gridItem.removeAttribute('data-rg-col');
+      gridItem.removeAttribute('data-rg-track');
+      gridItem.removeAttribute('data-rg-stable');
+      gridItem.removeAttribute('data-rg-loading');
+    }
+    if (card) {
+      heightCache.delete(card);
+      geometry.removeCard(card);
+
+      // Clean up media listeners
+      const cleanups = mediaListeners.get(card);
+      if (cleanups) {
+        cleanups.forEach((fn) => fn());
+        mediaListeners.delete(card);
+      }
+      imgListeners.delete(card);
+    }
   }
 
   /**
@@ -513,9 +1083,10 @@ window.RedditPro.Masonry = (function () {
   const observer = new ResizeObserver((entries) => {
     for (const entry of entries) {
       const el = entry.target;
+      if (el.hasAttribute?.('data-rg-duplicate')) continue;
       const height = entry.contentRect
         ? entry.contentRect.height
-        : el.getBoundingClientRect().height;
+        : (el.getBoundingClientRect ? el.getBoundingClientRect().height : 0);
 
       if (height <= 0) continue;
 
@@ -567,9 +1138,13 @@ window.RedditPro.Masonry = (function () {
 
     // PHASE 1: BATCH PROCESSING OF DIRTY CARDS
     for (const [el, height] of resizeQueue) {
-      if (height <= 0) {
+      if (height <= 0 || isCardIgnoredOrHidden(el)) {
         const gridItem = el.closest('faceplate-tracker') || el;
+        if (geometry.getCardRecord(el)) {
+          geometry.removeCard(el);
+        }
         clearGridItem(gridItem, el);
+        applyIgnoredElementStyle(el, gridItem);
         continue;
       }
 
@@ -583,49 +1158,25 @@ window.RedditPro.Masonry = (function () {
 
       // Compute row span with row gap consideration
       const span = Math.ceil((height + rowGap) / (ROW_HEIGHT + rowGap));
-      const currentSpan = gridItem.getAttribute('data-rg-span');
-      const expectedRowEnd = `span ${span}`;
-      const currentRowEnd = gridItem.style.getPropertyValue('grid-row-end');
 
-      // Place in 2D Geometry Engine
-      const pos = geometry.placeCard(el, height, span);
-
-      if (currentSpan !== String(span) || currentRowEnd !== expectedRowEnd) {
-        gridItem.style.setProperty('grid-row-end', expectedRowEnd, 'important');
-        gridItem.setAttribute('data-rg-span', String(span));
-        gridItem.setAttribute('data-rg-stable', '1');
-        gridItem.removeAttribute('data-rg-loading');
-      } else if (!gridItem.hasAttribute('data-rg-stable')) {
-        gridItem.setAttribute('data-rg-stable', '1');
-        gridItem.removeAttribute('data-rg-loading');
-      }
-
-      // Enforce column and track placement in CSS Grid so shortest-column arrangement renders accurately
-      if (geometry.columns > 1 && pos.col >= 0) {
-        gridItem.style.setProperty('grid-column-start', String(pos.col + 1), 'important');
-        gridItem.style.setProperty('grid-row-start', String(pos.track), 'important');
-      } else {
-        gridItem.style.removeProperty('grid-column-start');
-        gridItem.style.removeProperty('grid-row-start');
-      }
-
-      // Inject 2D geometry coordinates
-      gridItem.setAttribute('data-rg-col', String(pos.col));
-      gridItem.setAttribute('data-rg-track', String(pos.track));
-      gridItem.style.setProperty('--rg-x', `${pos.x}px`);
-      gridItem.style.setProperty('--rg-y', `${pos.y}px`);
-      gridItem.style.setProperty('--rg-col', String(pos.col));
-      gridItem.style.setProperty('--rg-w', `${pos.width}px`);
+      // Place in 2D Geometry Engine & Persistent Registry (handles new placement or column-isolated downstream shift)
+      geometry.placeCard(el, height, span, 'MEASURED');
 
       if (container) {
         const maxHeight = geometry.getMaxHeight();
         container.style.setProperty('--rg-total-height', `${Math.round(maxHeight)}px`);
         if (container.style) {
-          container.style.minHeight = `${Math.round(maxHeight)}px`;
+          const currentMin = parseFloat(container.style.minHeight) || 0;
+          if (maxHeight > currentMin) {
+            container.style.minHeight = `${Math.round(maxHeight)}px`;
+          }
         }
       }
     }
     resizeQueue.clear();
+
+    // Auto-detect and compact any empty vertical voids within columns
+    geometry.compactAndFillGaps();
 
     // Anchor the infinite scroll sentinel below the lowest column
     anchorSentinel(activeObservedFeed || getActiveFeedContainer());
@@ -640,6 +1191,9 @@ window.RedditPro.Masonry = (function () {
    */
   function anchorSentinel(container) {
     if (!container) return;
+    const hasPosts = container.querySelector(POST_SELECTORS) !== null;
+    if (!hasPosts) return;
+
     const allSentinels = Array.from(container.querySelectorAll(SENTINEL_SELECTORS)).filter((el) => {
       if (el.closest('shreddit-post, article, .Post, shreddit-profile-comment')) return false;
       if (el.querySelector('shreddit-post, article, .Post')) return false;
@@ -658,30 +1212,29 @@ window.RedditPro.Masonry = (function () {
       old.setAttribute('data-rg-spent-sentinel', '1');
       old.style.setProperty('display', 'none', 'important');
       old.style.removeProperty('grid-column');
+      old.style.removeProperty('grid-row-start');
       old.style.removeProperty('grid-row-end');
       old.style.removeProperty('--rg-sentinel-y');
     }
 
     const maxHeight = geometry.getMaxHeight();
-    if (maxHeight > 0) {
-      activeSentinel.style.setProperty('--rg-sentinel-y', `${Math.round(maxHeight)}px`);
-    }
-    activeSentinel.setAttribute('data-rg-sentinel', '1');
+    const maxTrack = geometry.getMaxTrack();
+
     activeSentinel.removeAttribute('data-rg-spent-sentinel');
+    activeSentinel.setAttribute('data-rg-sentinel', '1');
     activeSentinel.style.setProperty('display', 'flex', 'important');
     activeSentinel.style.setProperty('grid-column', '1 / -1', 'important');
     activeSentinel.style.setProperty('width', '100%', 'important');
-    activeSentinel.style.setProperty('min-height', '100px', 'important');
+    activeSentinel.style.setProperty('min-height', '80px', 'important');
     activeSentinel.style.setProperty('align-items', 'center', 'important');
     activeSentinel.style.setProperty('justify-content', 'center', 'important');
 
-    const maxTrack = geometry.getMaxTrack();
-    const hasPosts = container.querySelector(POST_SELECTORS) !== null;
-    if (hasPosts && maxTrack > 1) {
-      activeSentinel.style.setProperty('grid-row-start', String(maxTrack + 1), 'important');
-    } else {
-      activeSentinel.style.removeProperty('grid-row-start');
+    if (maxHeight > 0) {
+      activeSentinel.style.setProperty('--rg-sentinel-y', `${Math.round(maxHeight)}px`);
     }
+
+    const targetRow = maxTrack > 1 ? maxTrack + 1 : (geometry.initialBaselineTrack || 1) + 1;
+    activeSentinel.style.setProperty('grid-row-start', String(targetRow), 'important');
   }
 
   /**
@@ -729,6 +1282,16 @@ window.RedditPro.Masonry = (function () {
         !child.querySelector?.('shreddit-post, article, .Post')
       ) {
         child.style.setProperty('display', 'none', 'important');
+        return;
+      }
+
+      // Hidden ads, filtered cards, and duplicate wrappers must never occupy grid cells
+      if (isCardIgnoredOrHidden(child)) {
+        clearGridItem(child, child);
+        applyIgnoredElementStyle(child, child);
+        child.style.removeProperty('grid-column');
+        child.style.removeProperty('grid-row-start');
+        child.style.removeProperty('grid-row-end');
         return;
       }
 
@@ -813,122 +1376,77 @@ window.RedditPro.Masonry = (function () {
 
     const rowGap = getGridRowGap(feed) || geometry.rowGap || 12;
 
-    // Check if feed has leading headers or banners before posts
-    let initialTrack = 1;
-    let initialHeight = 0;
-    const headerEl = feed.querySelector?.(
-      'shreddit-feed-header, shreddit-subreddit-header, shreddit-subreddit-banner, [slot="header"], [slot="banner"]'
-    );
-    if (headerEl && headerEl.parentElement === feed) {
-      const hRect = headerEl.getBoundingClientRect();
-      if (hRect.height > 0) {
-        const hSpan = Math.ceil((hRect.height + rowGap) / (ROW_HEIGHT + rowGap));
-        initialTrack = 1 + hSpan;
-        initialHeight = hRect.height + rowGap;
-      }
-    }
+    const rawCards = Array.from(feed.querySelectorAll(POST_SELECTORS));
+    const allCards = filterCanonicalPosts(rawCards);
 
-    const virtualHeights = new Float64Array(cols);
-    virtualHeights.fill(initialHeight);
-    const virtualTracks = new Uint32Array(cols);
-    virtualTracks.fill(initialTrack);
-
-    const allCards = Array.from(feed.querySelectorAll(POST_SELECTORS)).filter(
-      (c) => !(c.tagName.toLowerCase() === 'article' && c.querySelector('shreddit-post'))
-    );
-
-    for (const card of allCards) {
-      const gridItem = card.closest('faceplate-tracker') || card;
-      if (!gridItem || !card.isConnected) continue;
-
-      // Skip completely hidden cards
-      if (
-        typeof getComputedStyle === 'function' &&
-        getComputedStyle(gridItem).display === 'none'
-      ) {
-        clearGridItem(gridItem, card);
-        continue;
-      }
-
-      const rect = card.getBoundingClientRect ? card.getBoundingClientRect() : { height: 0, top: 0 };
-      const currentHeight =
-        rect.height > 0
-          ? rect.height
-          : heightCache.get(card) || getEstimatedHeight(card) || 180;
-
-      const span = Math.ceil((currentHeight + rowGap) / (ROW_HEIGHT + rowGap));
-      const expectedRowEnd = `span ${span}`;
-
-      if (gridItem.style.getPropertyValue('grid-row-end') !== expectedRowEnd) {
-        gridItem.style.setProperty('grid-row-end', expectedRowEnd, 'important');
-        gridItem.setAttribute('data-rg-span', String(span));
-      }
-
-      const currentCol = parseInt(gridItem.getAttribute('data-rg-col') ?? '-1', 10);
-      const isAlreadyStable =
-        !forceRebalance &&
-        gridItem.hasAttribute('data-rg-stable') &&
-        currentCol >= 0 &&
-        currentCol < cols;
-
-      let targetCol = currentCol;
-
-      if (isAlreadyStable) {
-        // Locked: already loaded posts must NEVER shift or rearrange to another column
-        targetCol = currentCol;
-      } else {
-        // New post: find the shortest column among already loaded posts to fit in seamlessly!
-        let shortestIdx = 0;
-        let minH = virtualHeights[0];
-        for (let c = 1; c < cols; c++) {
-          if (virtualHeights[c] < minH) {
-            minH = virtualHeights[c];
-            shortestIdx = c;
-          }
+    if (forceRebalance) {
+      geometry.reset(cols, geometry.containerWidth, geometry.colGap, rowGap);
+      for (const card of allCards) {
+        if (isCardIgnoredOrHidden(card)) {
+          const gridItem = card.closest('faceplate-tracker') || card;
+          clearGridItem(gridItem, card);
+          applyIgnoredElementStyle(card, gridItem);
+          continue;
         }
-        targetCol = shortestIdx;
+
+        const gridItem = card.closest('faceplate-tracker') || card;
+        if (!gridItem || !card.isConnected) continue;
+
+        const rect = card.getBoundingClientRect ? card.getBoundingClientRect() : { height: 0, top: 0 };
+        const currentHeight =
+          rect.height > 0
+            ? rect.height
+            : heightCache.get(card) || getEstimatedHeight(card) || 180;
+
+        geometry.placeCard(card, currentHeight, null, 'CONFIRMED');
+      }
+    } else {
+      // Step 1: Detect and compact any existing in-column gaps left by removed or hidden posts.
+      // Already loaded posts strictly stay in their assigned columns (fixed position).
+      geometry.compactAndFillGaps();
+
+      // Step 2: Append-only placement: newly arrived cards are directed into the shortest column (filling cross-column voids)
+      for (const card of allCards) {
+        if (isCardIgnoredOrHidden(card)) {
+          const gridItem = card.closest('faceplate-tracker') || card;
+          if (geometry.getCardRecord(card)) {
+            geometry.removeCard(card);
+          }
+          clearGridItem(gridItem, card);
+          applyIgnoredElementStyle(card, gridItem);
+          continue;
+        }
+
+        const existingRecord = geometry.getCardRecord(card);
+        if (existingRecord && existingRecord.locked) {
+          // Card already placed and locked: skip instantly with zero reflow!
+          continue;
+        }
+
+        const gridItem = card.closest('faceplate-tracker') || card;
+        if (!gridItem || !card.isConnected) continue;
+
+        const rect = card.getBoundingClientRect ? card.getBoundingClientRect() : { height: 0, top: 0 };
+        const currentHeight =
+          rect.height > 0
+            ? rect.height
+            : heightCache.get(card) || getEstimatedHeight(card) || 180;
+
+        geometry.placeCard(card, currentHeight, null, 'PROVISIONAL');
       }
 
-      const track = virtualTracks[targetCol];
-
-      // Register or update in geometry cardPositions
-      geometry.cardPositions.set(card, {
-        col: targetCol,
-        x: Math.round(targetCol * (geometry.colWidth + geometry.colGap)),
-        y: Math.round(virtualHeights[targetCol]),
-        track,
-        span,
-        width: Math.round(geometry.colWidth),
-        height: Math.round(currentHeight),
-      });
-
-      virtualHeights[targetCol] += currentHeight + rowGap;
-      virtualTracks[targetCol] += span;
-      const colAttr = String(targetCol);
-
-      if (gridItem.getAttribute('data-rg-col') !== colAttr) {
-        gridItem.setAttribute('data-rg-col', colAttr);
-        gridItem.style.setProperty('--rg-col', colAttr);
-      }
-      gridItem.style.setProperty('grid-column-start', String(targetCol + 1), 'important');
-      gridItem.style.setProperty('grid-row-start', String(track), 'important');
-      gridItem.setAttribute('data-rg-track', String(track));
-
-      gridItem.setAttribute('data-rg-stable', '1');
-      gridItem.removeAttribute('data-rg-loading');
-    }
-
-    // Sync geometry column heights and tracks with virtual values
-    for (let c = 0; c < cols; c++) {
-      geometry.colHeights[c] = virtualHeights[c];
-      geometry.colTracks[c] = virtualTracks[c];
+      // Step 3: Final in-column gap compaction pass to ensure zero gaps across all columns
+      geometry.compactAndFillGaps();
     }
 
     const maxHeight = geometry.getMaxHeight();
     if (feed) {
       feed.style.setProperty('--rg-total-height', `${Math.round(maxHeight)}px`);
       if (feed.style) {
-        feed.style.minHeight = `${Math.round(maxHeight)}px`;
+        const currentMin = parseFloat(feed.style.minHeight) || 0;
+        if (maxHeight > currentMin) {
+          feed.style.minHeight = `${Math.round(maxHeight)}px`;
+        }
       }
     }
 
@@ -948,6 +1466,8 @@ window.RedditPro.Masonry = (function () {
     return acc;
   }
 
+  const observedMediaNodes = new WeakSet();
+
   /**
    * Attach load listeners to all images/videos inside a card (including Shadow DOM)
    * so masonry recalculates the moment each media finishes loading.
@@ -955,13 +1475,13 @@ window.RedditPro.Masonry = (function () {
    * @param {Element} el
    */
   function attachImageListeners(el) {
-    if (imgListeners.has(el)) return;
-    imgListeners.add(el);
-
-    const cleanups = [];
+    const cleanups = mediaListeners.get(el) || [];
     const media = getMediaElementsDeep(el);
 
     media.forEach((node) => {
+      if (observedMediaNodes.has(node)) return;
+      observedMediaNodes.add(node);
+
       const tag = node.tagName.toLowerCase();
       if (tag === 'img' && !node.complete) {
         const onLoad = () => recalculateCard(el);
@@ -1017,19 +1537,10 @@ window.RedditPro.Masonry = (function () {
         }
       }
       if (ratio && ratio > 0.2 && ratio < 5) {
-        const grid = getGridContainer(el);
-        const gridWidth =
-          grid && grid.getBoundingClientRect
-            ? grid.getBoundingClientRect().width
-            : typeof window !== 'undefined'
-              ? window.innerWidth
-              : 1200;
-        const cols =
-          effectiveColumns ||
-          parseInt(document.body?.style.getPropertyValue('--reddit-cols'), 10) ||
-          3;
-        const colGap = getGridRowGap(el) || 12;
-        const cardWidth = Math.max(180, (gridWidth - (cols - 1) * colGap) / cols);
+        const cardWidth =
+          geometry.colWidth > 0
+            ? geometry.colWidth
+            : 300;
         const mediaHeight = Math.min(720, cardWidth / ratio);
         // Non-media card content: credit bar (~44px) + title (~40px) + action bar (~40px) = ~124px
         return Math.round(mediaHeight + 124);
@@ -1042,15 +1553,7 @@ window.RedditPro.Masonry = (function () {
       const h = parseFloat(img.getAttribute('height'));
       if (w > 0 && h > 0) {
         const ratio = w / h;
-        const grid = getGridContainer(el);
-        const gridWidth =
-          grid && grid.getBoundingClientRect
-            ? grid.getBoundingClientRect().width
-            : typeof window !== 'undefined'
-              ? window.innerWidth
-              : 1200;
-        const cols = effectiveColumns || 3;
-        const cardWidth = Math.max(180, gridWidth / cols);
+        const cardWidth = geometry.colWidth > 0 ? geometry.colWidth : 300;
         const mediaHeight = Math.min(720, cardWidth / ratio);
         return Math.round(mediaHeight + 124);
       }
@@ -1065,8 +1568,27 @@ window.RedditPro.Masonry = (function () {
    */
   function processCard(el, force = false) {
     if (!el || el.nodeType !== 1) return;
-    const settings = window.RedditPro.Settings.get();
+    if (isCardIgnoredOrHidden(el)) {
+      const gridItem = el.closest('faceplate-tracker') || el;
+      if (geometry.getCardRecord(el)) {
+        geometry.removeCard(el);
+      }
+      clearGridItem(gridItem, el);
+      applyIgnoredElementStyle(el, gridItem);
+      return;
+    }
+
     const gridItem = el.closest('faceplate-tracker') || el;
+    const id = getPostId(el);
+    if (id) {
+      const existingRecord = geometry.cardRecords.get(id);
+      if (existingRecord && existingRecord.card !== el && existingRecord.gridItem !== gridItem) {
+        suppressDuplicateCard(el);
+        return;
+      }
+    }
+
+    const settings = window.RedditPro.Settings.get();
 
     if (settings.columns !== '1' && settings.masonry && hasMultipleGridColumns(el)) {
       // Guard: Never re-process already stable cards unless explicitly forced (e.g. sweepAll on resize)
@@ -1095,9 +1617,20 @@ window.RedditPro.Masonry = (function () {
       }
 
       const currentHeight = el.getBoundingClientRect ? el.getBoundingClientRect().height : 0;
-      if (currentHeight > 0) {
-        heightCache.set(el, currentHeight);
-        resizeQueue.set(el, currentHeight);
+      // MEDIA STATE MACHINE:
+      // If estimated height is substantial (> 120px) but the DOM measurement is tiny (< 100px)
+      // because image/video media has not yet rendered or finished loading,
+      // DO NOT overwrite with the tiny measurement! Retain estimated height until media loads!
+      const initialHeight =
+        estimated > 120 && currentHeight < 100
+          ? estimated
+          : currentHeight > 0
+            ? currentHeight
+            : preallocHeight;
+
+      if (initialHeight > 0) {
+        heightCache.set(el, initialHeight);
+        resizeQueue.set(el, initialHeight);
         if (!resizePending) {
           resizePending = true;
           requestAnimationFrame(flush);
@@ -1127,13 +1660,13 @@ window.RedditPro.Masonry = (function () {
     const settings = window.RedditPro.Settings.get();
     if (settings.columns === '1' || !settings.masonry) return;
 
+    processGridHeaders(false);
+
     const rawPosts = batchNode.matches?.(POST_SELECTORS)
       ? [batchNode]
       : Array.from(batchNode.querySelectorAll?.(POST_SELECTORS) || []);
 
-    const posts = rawPosts.filter(
-      (p) => !(p.tagName.toLowerCase() === 'article' && p.querySelector('shreddit-post'))
-    );
+    const posts = filterCanonicalPosts(rawPosts);
 
     posts.forEach((post) => {
       const gridItem = post.closest('faceplate-tracker') || post;
@@ -1142,7 +1675,6 @@ window.RedditPro.Masonry = (function () {
       }
     });
 
-    processGridHeaders(false);
     neutralizeEmptyBreakNodes(activeObservedFeed || getActiveFeedContainer());
     anchorSentinel(activeObservedFeed || getActiveFeedContainer());
     scheduleAutoAdjust(activeObservedFeed || getActiveFeedContainer());
@@ -1154,8 +1686,8 @@ window.RedditPro.Masonry = (function () {
    * Synchronizes column baselines across full-width elements.
    * ═══════════════════════════════════════════════════════════════════════════
    */
-  function processHeader(child, force = false) {
-    if (!child || child.nodeType !== 1) return;
+  function processHeader(child, force = false, topHeaderTrack = null) {
+    if (!child || child.nodeType !== 1) return null;
 
     // Never process sentinels as headers
     if (
@@ -1163,10 +1695,16 @@ window.RedditPro.Masonry = (function () {
       child.hasAttribute?.('data-rg-sentinel') ||
       child.hasAttribute?.('data-rg-spent-sentinel')
     ) {
-      return;
+      return null;
     }
 
-    if (child.style.getPropertyValue('grid-column') !== '1 / -1') {
+    const isRecognizedHeader = Boolean(
+      child.matches?.(
+        'shreddit-feed-header, shreddit-profile-header, profile-header, shreddit-subreddit-header, shreddit-subreddit-banner, faceplate-tab-group, [role="tablist"], header, nav'
+      )
+    );
+
+    if (isRecognizedHeader) {
       child.style.setProperty('grid-column', '1 / -1', 'important');
     }
 
@@ -1175,28 +1713,38 @@ window.RedditPro.Masonry = (function () {
 
     // Never allocate grid row spans or full-width breaks to hidden, empty, or zero-height elements
     if (height <= 0) {
+      if (!isRecognizedHeader) {
+        child.style.removeProperty('grid-column');
+      }
       child.style.removeProperty('grid-row-end');
+      child.style.removeProperty('grid-row-start');
       child.removeAttribute('data-rg-span');
       child.removeAttribute('data-rg-stable');
       child.removeAttribute('data-rg-loading');
       child.removeAttribute('data-rg-break');
       heightCache.delete(child);
       observer.observe(child);
-      return;
+      return null;
     }
 
-    const rowGap = getGridRowGap(child);
+    child.style.setProperty('grid-column', '1 / -1', 'important');
+
+    const rowGap = getGridRowGap(child) || geometry.rowGap || 12;
     const span = Math.ceil((height + rowGap) / (ROW_HEIGHT + rowGap));
     const expectedRowEnd = `span ${span}`;
     const currentSpan = child.getAttribute('data-rg-span');
 
-    // Register break node in 2D geometry engine
-    const pos = geometry.placeBreakNode(height, span);
-    child.style.setProperty('--rg-break-y', `${pos.y}px`);
+    let track = topHeaderTrack;
+    if (track === null || track === undefined) {
+      const isTopHeader = child.hasAttribute('data-rg-top-header') || !child.hasAttribute('data-rg-break');
+      track = isTopHeader ? 1 : geometry.getMaxTrack();
+    }
+
+    child.style.setProperty('--rg-break-y', `${(track - 1) * (ROW_HEIGHT + rowGap)}px`);
     child.style.setProperty('grid-column', '1 / -1', 'important');
-    child.style.setProperty('grid-row-start', String(pos.track), 'important');
+    child.style.setProperty('grid-row-start', String(track), 'important');
     child.setAttribute('data-rg-break', '1');
-    child.setAttribute('data-rg-track', String(pos.track));
+    child.setAttribute('data-rg-track', String(track));
 
     if (force || currentSpan !== String(span)) {
       child.style.setProperty('grid-row-end', expectedRowEnd, 'important');
@@ -1207,13 +1755,41 @@ window.RedditPro.Masonry = (function () {
     }
 
     observer.observe(child);
+    return { track, span, height };
   }
 
   function processGridHeaders(force = false) {
     const settings = window.RedditPro.Settings.get();
     if (settings.columns === '1' || !settings.masonry) return;
+
     document.querySelectorAll(GRID_CONTAINERS).forEach((container) => {
+      const firstPost = container.querySelector(POST_SELECTORS);
+      let currentHeaderTrack = 1;
+      let totalHeaderHeight = 0;
+      let foundTopHeaders = false;
+
+      // Iterate through direct children of feed container
       Array.from(container.children).forEach((child) => {
+        // If this child is or appears after the first post card, it is NOT a top header!
+        const isBeforePost = !firstPost || (firstPost !== child && Boolean(child.compareDocumentPosition(firstPost) & Node.DOCUMENT_POSITION_FOLLOWING));
+
+        if (!isBeforePost) {
+          // In-feed widgets (discovery units, recommendations, carousels) participate as single-column cards
+          if (
+            child.matches?.(
+              'shreddit-subreddit-discovery-unit, community-recommendations, shreddit-carousel, [data-testid*="discovery"], [data-testid*="recommendation"]'
+            )
+          ) {
+            child.style.setProperty('grid-column', 'span 1', 'important');
+            child.style.setProperty('max-width', '100%', 'important');
+            if (!child.hasAttribute('data-rg-stable')) {
+              processCard(child, false);
+            }
+          }
+          return;
+        }
+
+        // Skip post cards, trackers, sentinels, and transparent containers
         if (
           child.matches(POST_SELECTORS) ||
           child.matches(SENTINEL_SELECTORS) ||
@@ -1222,10 +1798,10 @@ window.RedditPro.Masonry = (function () {
           child.matches(
             'faceplate-tracker, faceplate-batch, shreddit-async-loader, faceplate-partial, hr, style, script, template, link, community-recommendations, shreddit-subreddit-discovery-unit, shreddit-carousel, [data-testid*="discovery"], [data-testid*="recommendation"]'
           )
-        )
+        ) {
           return;
+        }
 
-        // Skip items that are transparent to layout
         if (
           typeof getComputedStyle === 'function' &&
           getComputedStyle(child).display === 'contents'
@@ -1233,33 +1809,48 @@ window.RedditPro.Masonry = (function () {
           return;
         }
 
-        if (child.style.getPropertyValue('grid-column') !== '1 / -1') {
-          child.style.setProperty('grid-column', '1 / -1', 'important');
+        // Only actual recognized header elements should establish top baselines
+        if (
+          !child.matches?.(
+            'shreddit-feed-header, shreddit-profile-header, profile-header, shreddit-subreddit-header, shreddit-subreddit-banner, faceplate-tab-group, [role="tablist"], header, nav'
+          )
+        ) {
+          return;
         }
 
-        if (force || !child.hasAttribute('data-rg-stable')) {
-          if (force) {
-            child.removeAttribute('data-rg-stable');
-            child.removeAttribute('data-rg-loading');
-            heightCache.delete(child);
-          }
-          processHeader(child, force);
+        child.setAttribute('data-rg-top-header', '1');
+        const res = processHeader(child, force, currentHeaderTrack);
+        if (res && res.span > 0) {
+          foundTopHeaders = true;
+          currentHeaderTrack += res.span;
+          totalHeaderHeight += res.height + (getGridRowGap(child) || geometry.rowGap || 12);
         }
       });
+
+      if (foundTopHeaders) {
+        geometry.setInitialBaseline(totalHeaderHeight, currentHeaderTrack);
+      }
     });
   }
 
   function sweepNew() {
     const settings = window.RedditPro.Settings.get();
     if (settings.columns === '1' || !settings.masonry) return;
-    document.querySelectorAll(POST_SELECTORS).forEach((el) => {
+    const feed = activeObservedFeed || getActiveFeedContainer();
+    const root = feed || document;
+
+    processGridHeaders(false);
+
+    const rawCards = Array.from(root.querySelectorAll(POST_SELECTORS));
+    const canonicalCards = filterCanonicalPosts(rawCards);
+
+    canonicalCards.forEach((el) => {
       const gridItem = el.closest('faceplate-tracker') || el;
       if (!gridItem.hasAttribute('data-rg-stable')) processCard(el, false);
     });
-    processGridHeaders(false);
-    neutralizeEmptyBreakNodes(activeObservedFeed || getActiveFeedContainer());
-    anchorSentinel(activeObservedFeed || getActiveFeedContainer());
-    scheduleAutoAdjust(activeObservedFeed || getActiveFeedContainer());
+    neutralizeEmptyBreakNodes(feed);
+    anchorSentinel(feed);
+    scheduleAutoAdjust(feed);
   }
 
   function sweepAll() {
@@ -1276,14 +1867,19 @@ window.RedditPro.Masonry = (function () {
       geometry.reset(effectiveColumns || 3, rect.width || 1200, colGap, rowGap);
     }
 
-    document.querySelectorAll(POST_SELECTORS).forEach((el) => {
+    processGridHeaders(true);
+
+    const root = container || document;
+    const rawCards = Array.from(root.querySelectorAll(POST_SELECTORS));
+    const canonicalCards = filterCanonicalPosts(rawCards);
+
+    canonicalCards.forEach((el) => {
       const gridItem = el.closest('faceplate-tracker') || el;
       gridItem.removeAttribute('data-rg-stable');
       gridItem.removeAttribute('data-rg-loading');
       heightCache.delete(el);
       processCard(el, true);
     });
-    processGridHeaders(true);
     anchorSentinel(container);
   }
 
@@ -1391,6 +1987,178 @@ window.RedditPro.Masonry = (function () {
         balanceRatio: geometry.getColumnBalanceRatio(),
       };
     },
+    inspectFeed(container = null) {
+      const feed = container || activeObservedFeed || getActiveFeedContainer();
+      if (!feed) return { error: 'No active feed container found' };
+
+      const computed = getComputedStyle(feed);
+      const feedRect = feed.getBoundingClientRect();
+      const rawDetected = Array.from(feed.querySelectorAll(POST_SELECTORS));
+      const allDetected = filterCanonicalPosts(rawDetected);
+
+      let registeredCount = 0;
+      let unregisteredCount = 0;
+      let visibleCount = 0;
+      let zeroDimensionCount = 0;
+      let outsideBoundsCount = 0;
+      const actualCardWidths = [];
+      const cardsSample = [];
+
+      for (let i = 0; i < allDetected.length; i++) {
+        const card = allDetected[i];
+        const gridItem = card.closest('faceplate-tracker') || card;
+        const rect = card.getBoundingClientRect();
+        const record = geometry.getCardRecord(card);
+
+        if (record) registeredCount++;
+        else unregisteredCount++;
+
+        const isZero = rect.width <= 0 || rect.height <= 0;
+        if (isZero) zeroDimensionCount++;
+        else {
+          visibleCount++;
+          actualCardWidths.push(Math.round(rect.width));
+        }
+
+        const isOutside =
+          rect.right < feedRect.left - 50 ||
+          rect.left > feedRect.right + 50 ||
+          rect.bottom < feedRect.top - 500;
+        if (isOutside && !isZero) outsideBoundsCount++;
+
+        if (i < 10) {
+          cardsSample.push({
+            id: record ? record.id : (card.id || 'unregistered'),
+            column: record ? record.col : parseInt(gridItem.getAttribute('data-rg-col') || '-1', 10),
+            track: record ? record.track : parseInt(gridItem.getAttribute('data-rg-track') || '-1', 10),
+            span: record ? record.span : parseInt(gridItem.getAttribute('data-rg-span') || '-1', 10),
+            expectedX: record ? record.x : 0,
+            expectedY: record ? record.y : 0,
+            renderedRect: {
+              left: Math.round(rect.left - feedRect.left),
+              top: Math.round(rect.top - feedRect.top),
+              width: Math.round(rect.width),
+              height: Math.round(rect.height),
+            },
+            offsetParent: (gridItem.offsetParent && gridItem.offsetParent.tagName) || 'none',
+          });
+        }
+      }
+
+      const report = {
+        activeFeed: {
+          tag: feed.tagName.toLowerCase(),
+          id: feed.id || 'none',
+          dimensions: {
+            width: Math.round(feedRect.width),
+            height: Math.round(feedRect.height),
+            scrollHeight: feed.scrollHeight,
+          },
+          computed: {
+            display: computed.display,
+            position: computed.position,
+            gridTemplateColumns: computed.gridTemplateColumns,
+            columnGap: computed.columnGap,
+            rowGap: computed.rowGap,
+            overflow: computed.overflow,
+          },
+        },
+        counts: {
+          detected: allDetected.length,
+          registered: registeredCount,
+          unregistered: unregisteredCount,
+          visible: visibleCount,
+          zeroDimension: zeroDimensionCount,
+          outsideBounds: outsideBoundsCount,
+        },
+        geometry: {
+          columns: geometry.columns,
+          calculatedColWidth: Math.round(geometry.colWidth),
+          colGap: geometry.colGap,
+          rowGap: geometry.rowGap,
+          columnHeights: Array.from(geometry.colHeights),
+          columnTracks: Array.from(geometry.colTracks),
+          columnBalanceRatio: geometry.getColumnBalanceRatio(),
+          maxHeight: Math.round(geometry.getMaxHeight()),
+        },
+        actualCardWidths: actualCardWidths.slice(0, 10),
+        firstCardsSample: cardsSample,
+      };
+
+      this.log('Inspect Feed Report', report);
+      return report;
+    },
+    enableVisualDebug() {
+      this.disableVisualDebug();
+      const feed = activeObservedFeed || getActiveFeedContainer();
+      if (!feed) return false;
+
+      const overlay = document.createElement('div');
+      overlay.id = 'rg-visual-debug-overlay';
+      overlay.style.cssText = [
+        'position: absolute',
+        'top: 0',
+        'left: 0',
+        'width: 100%',
+        'height: 100%',
+        'pointer-events: none',
+        'z-index: 999999',
+      ].join(';');
+
+      const cols = geometry.columns;
+      const colWidth = geometry.colWidth;
+      const colGap = geometry.colGap;
+      const colors = [
+        'rgba(255, 69, 0, 0.12)',
+        'rgba(30, 144, 255, 0.12)',
+        'rgba(50, 205, 50, 0.12)',
+        'rgba(255, 215, 0, 0.12)',
+        'rgba(186, 85, 211, 0.12)',
+      ];
+
+      for (let c = 0; c < cols; c++) {
+        const colBar = document.createElement('div');
+        const x = c * (colWidth + colGap);
+        colBar.style.cssText = [
+          'position: absolute',
+          `left: ${Math.round(x)}px`,
+          'top: 0',
+          `width: ${Math.round(colWidth)}px`,
+          `height: ${Math.round(geometry.colHeights[c] || feed.scrollHeight)}px`,
+          `border: 2px dashed ${colors[c % colors.length].replace('0.12', '0.8')}`,
+          `background: ${colors[c % colors.length]}`,
+          'box-sizing: border-box',
+        ].join(';');
+
+        const label = document.createElement('div');
+        label.style.cssText = [
+          'position: sticky',
+          'top: 70px',
+          'background: rgba(0,0,0,0.85)',
+          'color: #fff',
+          'font-size: 11px',
+          'font-family: monospace',
+          'padding: 3px 6px',
+          'border-radius: 4px',
+          'display: inline-block',
+          'margin: 4px',
+        ].join(';');
+        label.textContent = `Col ${c}: ${Math.round(geometry.colHeights[c] || 0)}px`;
+        colBar.appendChild(label);
+        overlay.appendChild(colBar);
+      }
+
+      feed.appendChild(overlay);
+      return true;
+    },
+    disableVisualDebug() {
+      const existing = document.getElementById('rg-visual-debug-overlay');
+      if (existing) {
+        existing.remove();
+        return true;
+      }
+      return false;
+    },
   };
 
   return {
@@ -1406,8 +2174,17 @@ window.RedditPro.Masonry = (function () {
     observeSidebarContainer,
     updateColumnsForContainer,
     autoAdjustAndFillGaps,
+    compactAndFillGaps: () => geometry.compactAndFillGaps(),
     scheduleAutoAdjust,
+    inspectFeed: (container) => window.RedditPro.Diagnostics.inspectFeed(container),
+    enableVisualDebug: () => window.RedditPro.Diagnostics.enableVisualDebug(),
+    disableVisualDebug: () => window.RedditPro.Diagnostics.disableVisualDebug(),
     getEffectiveColumns: () => effectiveColumns,
     getGeometry: () => geometry,
+    getPostId,
+    suppressDuplicate: suppressDuplicateCard,
+    isDuplicatePost,
+    isCardIgnoredOrHidden,
+    filterCanonicalPosts,
   };
 })();
