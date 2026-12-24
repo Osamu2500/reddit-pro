@@ -112,7 +112,7 @@ window.RedditPro.CSSVars = (function () {
    */
   function manageScrollbar(hide) {
     if (hide) {
-      if (!scrollbarStyleTag) {
+      if (!scrollbarStyleTag || !scrollbarStyleTag.isConnected) {
         scrollbarStyleTag = /** @type {HTMLStyleElement | null} */ (
           document.getElementById('rg-scrollbar-styles')
         );
@@ -121,11 +121,22 @@ window.RedditPro.CSSVars = (function () {
           scrollbarStyleTag.id = 'rg-scrollbar-styles';
           (document.head || document.documentElement).appendChild(scrollbarStyleTag);
         }
-        scrollbarStyleTag.textContent = `
-          html, body { -ms-overflow-style: none !important; scrollbar-width: none !important; }
-          html::-webkit-scrollbar, body::-webkit-scrollbar { display: none !important; }
-        `;
       }
+      scrollbarStyleTag.textContent = `
+        html, body, shreddit-app, main, [class*="styled-scrollbars"] {
+          -ms-overflow-style: none !important;
+          scrollbar-width: none !important;
+        }
+        html::-webkit-scrollbar,
+        body::-webkit-scrollbar,
+        shreddit-app::-webkit-scrollbar,
+        main::-webkit-scrollbar,
+        [class*="styled-scrollbars"]::-webkit-scrollbar {
+          display: none !important;
+          width: 0 !important;
+          height: 0 !important;
+        }
+      `;
     } else {
       if (!scrollbarStyleTag) {
         scrollbarStyleTag = /** @type {HTMLStyleElement | null} */ (

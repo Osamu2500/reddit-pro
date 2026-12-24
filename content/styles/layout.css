@@ -29,6 +29,10 @@ body:not([data-reddit-grid-hide-sidebar='true']):has(
     button[aria-label*='Collapse Navigation' i],
     button[aria-label*='Collapse navigation' i],
     #left-sidebar-container[aria-expanded='true'],
+    #left-sidebar-container[expanded='1'],
+    #left-sidebar-container[expanded='true'],
+    flex-left-nav-container[expanded='1'],
+    flex-left-nav-container[expanded='true'],
     #left-sidebar[aria-expanded='true'],
     reddit-sidebar-nav[aria-expanded='true'],
     reddit-sidebar-nav[data-persistent],
@@ -296,6 +300,27 @@ body:not([data-reddit-grid-cols='1']):not([data-reddit-grid-hide-sidebar='true']
   box-sizing: border-box !important;
   flex-shrink: 0 !important;
   z-index: 10 !important;
+}
+
+/* Explicitly keep Reddit's modern left nav container visible when Hide Sidebar is OFF */
+body:not([data-reddit-grid-cols='1']):not([data-reddit-grid-hide-sidebar='true'])
+  flex-left-nav-container#left-sidebar-container[expanded='1'] {
+  display: block !important;
+  visibility: visible !important;
+  width: 272px !important;
+  min-width: 272px !important;
+  max-width: 272px !important;
+}
+
+body:not([data-reddit-grid-cols='1']):not([data-reddit-grid-hide-sidebar='true'])
+  flex-left-nav-container#left-sidebar-container[expanded='1']
+  > #flex-left-nav-container {
+  display: block !important;
+  visibility: visible !important;
+  width: 272px !important;
+  min-width: 272px !important;
+  top: var(--reddit-topbar-height, 56px) !important;
+  height: calc(100vh - var(--reddit-topbar-height, 56px)) !important;
 }
 
 /* Top-level content wrapper in the page grid occupies column 2 when sidebar is present */
