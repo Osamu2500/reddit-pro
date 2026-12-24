@@ -381,12 +381,23 @@ window.RedditPro.Masonry = (function () {
           const id = colArray[compactedIndex];
           const record = this.cardRecords.get(id);
 
-          // If record does not exist or element was removed from DOM or is ignored/hidden:
+          // If record does not exist, was removed from DOM, or is ignored/hidden (inline OR computed CSS):
+          const isComputedHidden =
+            record &&
+            record.card &&
+            record.card.isConnected &&
+            typeof getComputedStyle === 'function' &&
+            (getComputedStyle(record.card).display === 'none' ||
+              (record.gridItem &&
+                record.gridItem !== record.card &&
+                getComputedStyle(record.gridItem).display === 'none'));
+
           if (
             !record ||
             !record.card ||
             !record.card.isConnected ||
-            isCardIgnoredOrHidden(record.card)
+            isCardIgnoredOrHidden(record.card) ||
+            isComputedHidden
           ) {
             colArray.splice(compactedIndex, 1);
             if (record) {
