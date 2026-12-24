@@ -9,14 +9,13 @@
   <link rel="stylesheet" href="popup.css">
 </head>
 <body>
-  <!-- Ambient background glows -->
   <div class="ambient-glow glow-1"></div>
   <div class="ambient-glow glow-2"></div>
 
   <div class="container">
-    <div class="header">
+    <header class="header">
       <div class="logo-container">
-        <svg class="logo-icon" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <svg class="logo-icon" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
           <path d="M12 2L2 7L12 12L22 7L12 2Z" fill="url(#paint0_linear)"/>
           <path d="M2 17L12 22L22 17" stroke="url(#paint0_linear)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
           <path d="M2 12L12 17L22 12" stroke="url(#paint0_linear)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
@@ -28,34 +27,82 @@
           </defs>
         </svg>
         <h1>Reddit <span>Pro</span></h1>
+        <span class="version-badge">v3.0</span>
       </div>
-    </div>
+      <div class="status-pill" id="tabStatusPill" title="Extension status on active tab">
+        <span class="status-dot"></span>
+        <span id="tabStatusText">Checking…</span>
+      </div>
+    </header>
 
-    <div class="section">
+    <section class="section">
       <div class="section-header">
-        <svg class="section-icon" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M3 3H10V10H3V3Z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M14 3H21V10H14V3Z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M14 14H21V21H14V14Z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M3 14H10V21H3V14Z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <svg class="section-icon" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="M3 3H10V10H3V3Z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M14 3H21V10H14V3Z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M14 14H21V21H14V14Z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M3 14H10V21H3V14Z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
         <div class="section-title">Grid Layout</div>
+        <span class="section-hint" id="gridModeHint">Fixed</span>
       </div>
-      <div class="slider-container">
-        <input type="range" id="columnsSlider" min="1" max="10" value="3" class="modern-slider">
-        <div class="slider-labels">
-          <span class="slider-min">1</span>
-          <span class="slider-val" id="columnsValueDisplay">3 Columns</span>
-          <span class="slider-max">10</span>
+
+      <div class="card">
+        <div class="control-row">
+          <div class="control-meta">
+            <span class="control-label">Columns</span>
+            <span class="slider-val" id="columnsValueDisplay">3 Columns</span>
+          </div>
+          <input type="range" id="columnsSlider" min="1" max="10" step="1" value="3" class="modern-slider" aria-label="Grid columns">
+          <div class="preset-row" id="columnPresets" role="group" aria-label="Column presets">
+            <button type="button" class="preset-btn" data-cols="2">2</button>
+            <button type="button" class="preset-btn" data-cols="3">3</button>
+            <button type="button" class="preset-btn" data-cols="4">4</button>
+            <button type="button" class="preset-btn" data-cols="5">5</button>
+            <button type="button" class="preset-btn" data-cols="6">6</button>
+            <button type="button" class="preset-btn" data-cols="8">8</button>
+            <button type="button" class="preset-btn" data-cols="10">10</button>
+          </div>
+        </div>
+
+        <div class="divider"></div>
+
+        <div class="sub-sliders">
+          <div class="control-row">
+            <div class="control-meta">
+              <span class="control-label">Spacing</span>
+              <span class="control-value" id="gapValueDisplay">12px</span>
+            </div>
+            <input type="range" id="gapSlider" min="4" max="24" step="2" value="12" class="modern-slider compact-slider" aria-label="Card spacing">
+          </div>
+          <div class="control-row">
+            <div class="control-meta">
+              <span class="control-label">Min Width</span>
+              <span class="control-value" id="minWidthValueDisplay">280px</span>
+            </div>
+            <input type="range" id="minWidthSlider" min="160" max="360" step="10" value="280" class="modern-slider compact-slider" aria-label="Minimum card width">
+          </div>
+        </div>
+
+        <div class="divider"></div>
+
+        <div class="control-meta">
+          <span class="control-label">Theme</span>
+          <div class="segmented" id="themeSegmented" role="group" aria-label="Theme">
+            <button type="button" class="seg-btn" data-theme="system">System</button>
+            <button type="button" class="seg-btn" data-theme="dark">Dark</button>
+            <button type="button" class="seg-btn" data-theme="light">Light</button>
+          </div>
         </div>
       </div>
-    </div>
+    </section>
 
-    <div class="section">
+    <section class="section">
       <div class="section-header">
-        <svg class="section-icon" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M12 20V10" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M18 20V4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M6 20V16" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <svg class="section-icon" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="M12 20V10" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M18 20V4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M6 20V16" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
         <div class="section-title">Preferences</div>
       </div>
+
       <div class="toggle-group">
         <div class="toggle-row">
           <div class="toggle-info">
             <span class="toggle-label">Auto Fit Grid</span>
-            <span class="toggle-desc">Scale columns on ultrawide monitors</span>
+            <span class="toggle-desc">Auto-scale to fit width</span>
           </div>
           <label class="switch">
             <input type="checkbox" id="autoFit">
@@ -65,7 +112,7 @@
         <div class="toggle-row">
           <div class="toggle-info">
             <span class="toggle-label">Hide Promoted</span>
-            <span class="toggle-desc">Remove all sponsored ads</span>
+            <span class="toggle-desc">Remove sponsored ads</span>
           </div>
           <label class="switch">
             <input type="checkbox" id="hidePromoted" checked>
@@ -75,7 +122,7 @@
         <div class="toggle-row">
           <div class="toggle-info">
             <span class="toggle-label">Smart Audio</span>
-            <span class="toggle-desc">Auto-play audio for visible videos</span>
+            <span class="toggle-desc">Auto-play visible video</span>
           </div>
           <label class="switch">
             <input type="checkbox" id="autoPlayAudio">
@@ -84,7 +131,7 @@
         </div>
         <div class="toggle-row">
           <div class="toggle-info">
-            <span class="toggle-label">Hide Left Sidebar</span>
+            <span class="toggle-label">Hide Sidebar</span>
             <span class="toggle-desc">Expand feed full width</span>
           </div>
           <label class="switch">
@@ -95,7 +142,7 @@
         <div class="toggle-row">
           <div class="toggle-info">
             <span class="toggle-label">Compact Cards</span>
-            <span class="toggle-desc">Hide text bodies for tighter grid</span>
+            <span class="toggle-desc">Hide text bodies</span>
           </div>
           <label class="switch">
             <input type="checkbox" id="compactCards">
@@ -105,7 +152,7 @@
         <div class="toggle-row">
           <div class="toggle-info">
             <span class="toggle-label">Hide Scrollbar</span>
-            <span class="toggle-desc">Cleaner aesthetic (scrolling works)</span>
+            <span class="toggle-desc">Cleaner chrome</span>
           </div>
           <label class="switch">
             <input type="checkbox" id="hideScrollbar" checked>
@@ -113,7 +160,39 @@
           </label>
         </div>
       </div>
-    </div>
+    </section>
+
+    <section class="section">
+      <div class="section-header">
+        <svg class="section-icon" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="M22 3H2L10 12.46V19L14 21V12.46L22 3Z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <div class="section-title">Quick Filters</div>
+        <label class="switch switch-sm">
+          <input type="checkbox" id="enableFilters" checked>
+          <span class="slider"></span>
+        </label>
+      </div>
+
+      <div class="card filter-card" id="filterCard">
+        <div class="media-pills" id="mediaTypeGroup" role="group" aria-label="Media type filter">
+          <button type="button" class="pill-btn" data-media="all">All</button>
+          <button type="button" class="pill-btn" data-media="image">Images</button>
+          <button type="button" class="pill-btn" data-media="video">Videos</button>
+          <button type="button" class="pill-btn" data-media="text">Text</button>
+        </div>
+        <input
+          type="text"
+          id="keywordInput"
+          class="text-input"
+          placeholder="Mute keywords (comma separated)…"
+          aria-label="Muted keywords"
+        >
+      </div>
+    </section>
+
+    <footer class="footer">
+      <span class="save-toast" id="saveToast">Saved</span>
+      <button type="button" class="reset-btn" id="resetBtn">Reset defaults</button>
+    </footer>
   </div>
 
   <script src="popup.js"></script>

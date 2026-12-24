@@ -2500,5 +2500,24 @@ describe('Masonry layout engine & responsive columns', () => {
       expect(card2.getAttribute('data-rg-col')).toBe('1');
       expect(card2.getAttribute('data-rg-track')).toBe('1');
     });
+
+    it('supports every column size from 2 through 10 without clamping below 10', () => {
+      for (let target = 2; target <= 10; target++) {
+        const minCardWidth = target >= 10 ? 160 : target >= 8 ? 180 : target >= 6 ? 220 : 280;
+        const containerWidth = target * (minCardWidth + 12) + 40;
+        const cols = window.RedditPro.Masonry.calculateColumns(containerWidth, {
+          columns: String(target),
+          autoFit: false,
+          minCardWidth,
+          maxColumns: 10,
+          columnGap: 12,
+        });
+        expect(cols).toBe(target);
+      }
+
+      // Auto-fit on ultrawide also reaches 9 and 10 columns
+      expect(window.RedditPro.Masonry.calculateColumns(2700, { autoFit: true })).toBe(9);
+      expect(window.RedditPro.Masonry.calculateColumns(3000, { autoFit: true })).toBe(10);
+    });
   });
 });

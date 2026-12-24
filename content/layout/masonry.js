@@ -916,8 +916,8 @@ window.RedditPro.Masonry = (function () {
     const minCardWidth =
       typeof s.minCardWidth === 'number' && s.minCardWidth >= 160 ? s.minCardWidth : 280;
     const maxColumns = s.autoFit
-      ? s.maxColumns || 8
-      : Math.min(s.maxColumns || 8, parseInt(s.columns, 10) || 3);
+      ? s.maxColumns || 10
+      : Math.min(s.maxColumns || 10, parseInt(s.columns, 10) || 3);
     const columnGap = typeof s.columnGap === 'number' && s.columnGap >= 0 ? s.columnGap : 12;
 
     if (!containerWidth || containerWidth <= 0) {

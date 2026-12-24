@@ -52,6 +52,18 @@ window.RedditPro.Filters = (function () {
       if (!settings.enableFilters) restoreFilteredCards();
       else applyToAll();
     });
+
+    if (typeof chrome !== 'undefined' && chrome.storage?.onChanged) {
+      chrome.storage.onChanged.addListener((changes, areaName) => {
+        if (areaName !== 'local' || !changes[STORAGE_KEY]) return;
+        activeFilters = normalizeFilters(
+          /** @type {Partial<FilterState>} */ (changes[STORAGE_KEY].newValue)
+        );
+        if (window.RedditPro.Settings?.get?.().enableFilters !== false) {
+          applyToAll();
+        }
+      });
+    }
   }
 
   function getFilters() {
