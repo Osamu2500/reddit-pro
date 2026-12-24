@@ -281,30 +281,24 @@ body[data-reddit-grid-hide-sidebar='true']
   grid-template-columns: 0px 1fr !important;
 }
 
-/* Left sidebar strictly occupies column 1 with fixed/sticky clearance.
-   When Hide Sidebar is OFF, let Reddit control its own expanded/collapsed width
-   so the :root 0px default never crushes the sidebar to 0px. */
+/* Left sidebar occupies column 1 cleanly when Hide Sidebar is OFF.
+   Do NOT override #flex-left-nav-container's width/z-index so Reddit's native
+   expanded sidebar and slide-out drawer both render above the backdrop naturally. */
 body:not([data-reddit-grid-cols='1']):not([data-reddit-grid-hide-sidebar='true'])
   :is(
     #left-sidebar-container,
     #left-sidebar,
     reddit-sidebar-nav,
-    #flex-left-nav-container,
-    flex-left-nav-container,
     left-nav,
     shreddit-sidebar,
     shreddit-sidebar-nav
   ) {
   grid-column: 1 !important;
-  width: auto !important;
-  min-width: 0 !important;
-  max-width: 272px !important;
   box-sizing: border-box !important;
   flex-shrink: 0 !important;
-  z-index: 10 !important;
 }
 
-/* Explicitly keep Reddit's modern left nav container visible above the backdrop when Hide Sidebar is OFF */
+/* Explicitly keep Reddit's modern left nav container visible above the backdrop when expanded/open */
 body:not([data-reddit-grid-cols='1']):not([data-reddit-grid-hide-sidebar='true'])
   flex-left-nav-container#left-sidebar-container:is([expanded='1'], [expanded='true'], [open]) {
   display: block !important;
@@ -322,6 +316,7 @@ body:not([data-reddit-grid-cols='1']):not([data-reddit-grid-hide-sidebar='true']
   visibility: visible !important;
   width: 272px !important;
   min-width: 272px !important;
+  left: 0 !important;
   top: var(--reddit-topbar-height, 56px) !important;
   height: calc(100vh - var(--reddit-topbar-height, 56px)) !important;
   z-index: 200 !important;
