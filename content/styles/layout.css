@@ -195,15 +195,14 @@ body:not([data-reddit-grid-cols='1'])
   padding-right: 24px !important;
 }
 
-/* Prevent empty or ghost navigation toggle buttons from shifting the Reddit logo */
-body:not([data-reddit-grid-cols='1'])
+/* Keep the top-left navigation toggle button visible unless Hide Sidebar is ON */
+body:not([data-reddit-grid-cols='1']):not([data-reddit-grid-hide-sidebar='true'])
   :is(reddit-header-large, reddit-header-small, reddit-header, shreddit-app > header)
-  :is(#left-sidebar-toggle, button[aria-label*='Navigation' i]):empty {
-  display: none !important;
-  width: 0 !important;
-  min-width: 0 !important;
-  margin: 0 !important;
-  padding: 0 !important;
+  :is(#left-sidebar-toggle, button[aria-label*='Navigation' i], button[aria-label*='drawer' i]) {
+  display: inline-flex !important;
+  visibility: visible !important;
+  align-items: center !important;
+  justify-content: center !important;
 }
 
 /* Prevent right-side user avatar and action buttons from clipping at the screen edge */
