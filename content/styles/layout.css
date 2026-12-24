@@ -140,6 +140,8 @@ body[data-reddit-grid-hide-sidebar='true']
     shreddit-sidebar,
     shreddit-sidebar-nav,
     #left-sidebar-toggle,
+    #navbar-menu-button,
+    #hamburger-button-tooltip,
     button[aria-label*='Navigation' i],
     button[aria-label*='drawer' i]
   ) {
@@ -198,9 +200,10 @@ body:not([data-reddit-grid-cols='1'])
 /* Keep the top-left navigation toggle button visible unless Hide Sidebar is ON */
 body:not([data-reddit-grid-cols='1']):not([data-reddit-grid-hide-sidebar='true'])
   :is(reddit-header-large, reddit-header-small, reddit-header, shreddit-app > header)
-  :is(#left-sidebar-toggle, button[aria-label*='Navigation' i], button[aria-label*='drawer' i]) {
+  :is(#left-sidebar-toggle, #navbar-menu-button, button[aria-label*='Navigation' i], button[aria-label*='drawer' i]) {
   display: inline-flex !important;
   visibility: visible !important;
+  opacity: 1 !important;
   align-items: center !important;
   justify-content: center !important;
 }
