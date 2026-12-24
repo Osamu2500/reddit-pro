@@ -626,10 +626,11 @@ body:not([data-reddit-grid-cols='1']) faceplate-partial {
   display: contents !important;
 }
 
-/* Spent sentinels and intermediate batch loaders must NEVER take up grid space or create full-width barriers */
-body:not([data-reddit-grid-cols='1']) [data-rg-spent-sentinel='1'],
-body:not([data-reddit-grid-cols='1']) faceplate-batch:has(~ faceplate-batch) :is(faceplate-partial, shreddit-async-loader),
-body:not([data-reddit-grid-cols='1']) :is(faceplate-partial, shreddit-async-loader):has(~ :is(faceplate-batch, faceplate-tracker, shreddit-post)):not([data-rg-sentinel='1']),
+/* Spent sentinels and intermediate batch loaders must NEVER take up grid space or create full-width barriers.
+   CRITICAL: Never hide wrappers that actually contain posts (:not(:has(shreddit-post, article, .Post)))! */
+body:not([data-reddit-grid-cols='1']) [data-rg-spent-sentinel='1']:not(:has(shreddit-post, article, .Post)),
+body:not([data-reddit-grid-cols='1']) faceplate-batch:has(~ faceplate-batch) :is(faceplate-partial, shreddit-async-loader):not(:has(shreddit-post, article, .Post)),
+body:not([data-reddit-grid-cols='1']) :is(faceplate-partial, shreddit-async-loader):has(~ :is(faceplate-batch, faceplate-tracker, shreddit-post)):not([data-rg-sentinel='1']):not(:has(shreddit-post, article, .Post)),
 body:not([data-reddit-grid-cols='1']) :is(shreddit-feed, faceplate-batch) > :is(faceplate-partial, shreddit-async-loader):not([data-rg-sentinel='1']):not(:has(shreddit-post, article, .Post)) {
   display: none !important;
   grid-column: auto !important;

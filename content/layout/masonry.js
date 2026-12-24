@@ -369,6 +369,7 @@ window.RedditPro.Masonry = (function () {
      */
     compactAndFillGaps() {
       if (this.columns <= 1) return;
+      const rowGap = this.rowGap || 12;
 
       for (let col = 0; col < this.columns; col++) {
         const colArray = this.columnCards[col] || [];
@@ -399,20 +400,48 @@ window.RedditPro.Masonry = (function () {
             continue;
           }
 
-          // Gap detection: check if there is an empty void above this card in this column
+          // Self-healing height check: prevent overlap when media/Shadow DOM expands a card
+          // without triggering a matching ResizeObserver update.
+          const liveRect = record.card.getBoundingClientRect
+            ? record.card.getBoundingClientRect()
+            : null;
+          const liveHeight = liveRect && liveRect.height > 0 ? Math.round(liveRect.height) : 0;
+          let needsApply = false;
+
+          if (
+            liveHeight > 0 &&
+            (liveHeight > record.height + 3 || (liveHeight >= 100 && record.height - liveHeight >= 4))
+          ) {
+            record.height = liveHeight;
+            needsApply = true;
+          }
+
+          const expectedSpan = Math.max(
+            1,
+            Math.ceil((record.height + rowGap) / (ROW_HEIGHT + rowGap))
+          );
+          if (record.span !== expectedSpan) {
+            record.span = expectedSpan;
+            needsApply = true;
+          }
+
+          // Gap/overlap detection: ensure card starts EXACTLY at the baseline below the previous card
           const trackDiff = record.track - expectedTrack;
           const yDiff = record.y - expectedY;
 
           if (trackDiff !== 0 || Math.abs(yDiff) > 1) {
-            // Gap detected! Shift this card upward to close the empty void
             record.track = expectedTrack;
             record.y = expectedY;
+            needsApply = true;
+          }
+
+          if (needsApply) {
             this.applyPlacementStyles(record.gridItem, record);
           }
 
           // Advance baseline for the next card in this column
           expectedTrack += record.span;
-          expectedY += record.height + this.rowGap;
+          expectedY += record.height + rowGap;
           compactedIndex++;
         }
 
@@ -496,8 +525,11 @@ window.RedditPro.Masonry = (function () {
   const heightCache = new WeakMap();
   const mediaListeners = new WeakMap(); // Card -> array of cleanup functions
   const imgListeners = new WeakSet();
+  const postIdCache = new WeakMap(); // Element -> postId memoization (P3)
+  const knownPosts = new Set(); // Incremental post tracking: Set<Element> of known posts (P3)
 
   let viewportSweepTimer = 0;
+  let resizeTransitionTimer = 0;
   let feedObserver = null;
   let activeObservedFeed = null;
   let lastFeedWidth = 0;
@@ -505,20 +537,49 @@ window.RedditPro.Masonry = (function () {
   let sidebarObserver = null;
   let activeObservedSidebar = null;
 
+  // IntersectionObserver for viewport-aware ResizeObserver gating and offscreen culling (P4)
+  let viewportObserver = null;
+  const OFFSCREEN_THRESHOLD = 2; // Viewports away before culling media
+
+  // FinalizationRegistry for media listener cleanup fallback (P6)
+  let finalizationRegistry = null;
+  if (typeof FinalizationRegistry === 'function') {
+    finalizationRegistry = new FinalizationRegistry((card) => {
+      const cleanups = mediaListeners.get(card);
+      if (cleanups) {
+        cleanups.forEach((fn) => fn());
+        mediaListeners.delete(card);
+      }
+    });
+  }
+
   /**
    * Resolves a canonical post ID from an element or its attributes.
    * Handles t3_ IDs, permalinks, and data attributes.
+   * Memoized with WeakMap to eliminate redundant DOM queries in hot paths (P3).
    * @param {Element | null} card
    * @returns {string}
    */
   function getPostId(card) {
     if (!card || card.nodeType !== 1) return '';
+
+    // Check cache first
+    if (postIdCache.has(card)) {
+      return postIdCache.get(card);
+    }
+
+    let result = '';
     if (card.tagName.toLowerCase() === 'article') {
       const innerPost = card.querySelector?.(
         'shreddit-post, shreddit-ad-post, [ad-id], [data-ad-id]'
       );
-      if (innerPost) return getPostId(innerPost);
+      if (innerPost) {
+        result = getPostId(innerPost);
+        postIdCache.set(card, result);
+        return result;
+      }
     }
+
     const rawId =
       card.id ||
       card.getAttribute?.('id') ||
@@ -530,26 +591,45 @@ window.RedditPro.Masonry = (function () {
     if (rawId) {
       const idStr = String(rawId).trim();
       const t3Match = idStr.match(/(t3_[a-z0-9_]+)/i);
-      if (t3Match) return t3Match[1];
+      if (t3Match) {
+        result = t3Match[1];
+        postIdCache.set(card, result);
+        return result;
+      }
       const permalinkMatch = idStr.match(/\/comments\/([a-z0-9_]+)/i);
-      if (permalinkMatch) return `t3_${permalinkMatch[1]}`;
-      return idStr;
+      if (permalinkMatch) {
+        result = `t3_${permalinkMatch[1]}`;
+        postIdCache.set(card, result);
+        return result;
+      }
+      result = idStr;
+      postIdCache.set(card, result);
+      return result;
     }
 
     const link = card.querySelector?.('a[href*="/comments/"]');
     if (link) {
       const href = link.getAttribute('href') || '';
       const match = href.match(/\/comments\/([a-z0-9_]+)/i);
-      if (match) return `t3_${match[1]}`;
+      if (match) {
+        result = `t3_${match[1]}`;
+        postIdCache.set(card, result);
+        return result;
+      }
     }
 
     const tracker = card.closest?.('faceplate-tracker');
     if (tracker && tracker !== card) {
       const trackerId = tracker.id || tracker.getAttribute?.('id') || '';
       const t3Match = trackerId.match(/(t3_[a-z0-9_]+)/i);
-      if (t3Match) return t3Match[1];
+      if (t3Match) {
+        result = t3Match[1];
+        postIdCache.set(card, result);
+        return result;
+      }
     }
 
+    postIdCache.set(card, '');
     return '';
   }
 
@@ -744,6 +824,7 @@ window.RedditPro.Masonry = (function () {
    * Deduplicates candidate posts in the feed so that exactly one canonical
    * element per post ID participates in masonry grid placement.
    * Non-canonical duplicates are marked with data-rg-duplicate="true" and display: none.
+   * Registers new posts incrementally to knownPosts Set for O(1) lookup (P3).
    * @param {Element[]} candidates
    * @returns {Element[]} Array of canonical cards
    */
@@ -767,6 +848,7 @@ window.RedditPro.Masonry = (function () {
       const id = getPostId(card);
       if (!id) {
         canonicalMap.set(card, card);
+        knownPosts.add(card); // Register for incremental tracking
         continue;
       }
 
@@ -780,6 +862,7 @@ window.RedditPro.Masonry = (function () {
           }
         }
         canonicalMap.set(id, card);
+        knownPosts.add(card); // Register for incremental tracking
       } else {
         const existing = canonicalMap.get(id);
         const existingRecord = geometry.cardRecords.get(id);
@@ -864,6 +947,14 @@ window.RedditPro.Masonry = (function () {
     const rowGap = typeof settings.rowGap === 'number' && settings.rowGap >= 0 ? settings.rowGap : 12;
 
     if (previousCols !== 0 && previousCols !== cols) {
+      const feedForResize = activeObservedFeed || getActiveFeedContainer();
+      if (feedForResize && feedForResize.setAttribute) {
+        feedForResize.setAttribute('data-rg-resizing', '1');
+        clearTimeout(resizeTransitionTimer);
+        resizeTransitionTimer = window.setTimeout(() => {
+          feedForResize.removeAttribute?.('data-rg-resizing');
+        }, 300);
+      }
       geometry.reset(cols, containerWidth, colGap, rowGap);
       sweepAll();
     } else if (previousCols === 0) {
@@ -992,6 +1083,36 @@ window.RedditPro.Masonry = (function () {
       feedObserver.observe(container);
     }
 
+    // Initialize viewport observer for offscreen media culling (P4)
+    if (!viewportObserver && typeof IntersectionObserver === 'function') {
+      viewportObserver = new IntersectionObserver((entries) => {
+        for (const entry of entries) {
+          const gridItem = entry.target;
+          const card = gridItem.querySelector?.(POST_SELECTORS) || gridItem;
+          if (!card) continue;
+
+          if (entry.isIntersecting) {
+            // Card is near viewport: reattach media if previously culled
+            restoreMedia(card);
+          } else {
+            // Card is offscreen: cull media to save memory/CPU
+            cullMedia(card);
+          }
+        }
+      }, {
+        root: null, // viewport
+        rootMargin: `${OFFSCREEN_THRESHOLD * 100}% 0px`, // N viewports buffer
+        threshold: 0
+      });
+    }
+
+    // Observe all existing cards in the feed
+    const cards = container.querySelectorAll(POST_SELECTORS);
+    cards.forEach((card) => {
+      const gridItem = card.closest('faceplate-tracker') || card;
+      if (viewportObserver) viewportObserver.observe(gridItem);
+    });
+
     const rect = container.getBoundingClientRect();
     if (rect.width > 0) {
       lastFeedWidth = rect.width;
@@ -1080,13 +1201,40 @@ window.RedditPro.Masonry = (function () {
    * Caches container styles once per frame to eliminate layout thrashing.
    * ═══════════════════════════════════════════════════════════════════════════
    */
+  const HEADER_SELECTORS =
+    'shreddit-feed-header, shreddit-profile-header, profile-header, shreddit-subreddit-header, shreddit-subreddit-banner, faceplate-tab-group, [role="tablist"], header, nav';
+
+  function isSentinelNode(el) {
+    if (!el || el.nodeType !== 1) return false;
+    return Boolean(
+      el.hasAttribute?.('data-rg-sentinel') ||
+        el.hasAttribute?.('data-rg-spent-sentinel') ||
+        el.matches?.(SENTINEL_SELECTORS)
+    );
+  }
+
+  function isHeaderOrBreakNode(el) {
+    if (!el || el.nodeType !== 1) return false;
+    if (el.hasAttribute?.('data-rg-top-header') || el.hasAttribute?.('data-rg-break')) {
+      return true;
+    }
+    if (el.matches?.(POST_SELECTORS) || el.closest?.('shreddit-post, article, .Post')) {
+      return false;
+    }
+    return Boolean(el.matches?.(HEADER_SELECTORS));
+  }
+
   const observer = new ResizeObserver((entries) => {
+    let headerDirty = false;
     for (const entry of entries) {
       const el = entry.target;
       if (el.hasAttribute?.('data-rg-duplicate')) continue;
-      const height = entry.contentRect
-        ? entry.contentRect.height
-        : (el.getBoundingClientRect ? el.getBoundingClientRect().height : 0);
+      if (isSentinelNode(el)) continue;
+
+      const borderBoxHeight = entry.borderBoxSize?.[0]?.blockSize || 0;
+      const contentHeight = entry.contentRect ? entry.contentRect.height : 0;
+      const rectHeight = el.getBoundingClientRect ? el.getBoundingClientRect().height : 0;
+      const height = Math.max(borderBoxHeight, rectHeight, contentHeight);
 
       if (height <= 0) continue;
 
@@ -1095,7 +1243,17 @@ window.RedditPro.Masonry = (function () {
       if (Math.abs(height - cachedHeight) < HEIGHT_EPSILON) continue;
       heightCache.set(el, height);
 
+      // CRITICAL: Never route full-width headers/break nodes into the 1-column card queue!
+      if (isHeaderOrBreakNode(el)) {
+        headerDirty = true;
+        continue;
+      }
+
       resizeQueue.set(el, height);
+    }
+
+    if (headerDirty) {
+      processGridHeaders(false);
     }
 
     if (resizeQueue.size > 0 && !resizePending) {
@@ -1137,7 +1295,15 @@ window.RedditPro.Masonry = (function () {
     }
 
     // PHASE 1: BATCH PROCESSING OF DIRTY CARDS
+    let headerNeedsRefresh = false;
     for (const [el, height] of resizeQueue) {
+      // Defensive guard: never place headers, break nodes, or sentinels as 1-column cards
+      if (isSentinelNode(el)) continue;
+      if (isHeaderOrBreakNode(el)) {
+        headerNeedsRefresh = true;
+        continue;
+      }
+
       if (height <= 0 || isCardIgnoredOrHidden(el)) {
         const gridItem = el.closest('faceplate-tracker') || el;
         if (geometry.getCardRecord(el)) {
@@ -1149,11 +1315,19 @@ window.RedditPro.Masonry = (function () {
       }
 
       const gridItem = el.closest('faceplate-tracker') || el;
-      const { rowGap, isMultiCol, container } = getCachedContainerInfo(el);
+      const { rowGap, colGap, isMultiCol, container } = getCachedContainerInfo(el);
 
       if (!isMultiCol) {
         clearGridItem(gridItem, el);
         continue;
+      }
+
+      // Keep geometry gap tokens synced with actual computed grid gap to prevent over-spanning gaps
+      if (Number.isFinite(rowGap) && rowGap >= 0 && geometry.rowGap !== rowGap) {
+        geometry.rowGap = rowGap;
+      }
+      if (Number.isFinite(colGap) && colGap >= 0 && geometry.colGap !== colGap) {
+        geometry.colGap = colGap;
       }
 
       // Compute row span with row gap consideration
@@ -1174,6 +1348,10 @@ window.RedditPro.Masonry = (function () {
       }
     }
     resizeQueue.clear();
+
+    if (headerNeedsRefresh) {
+      processGridHeaders(false);
+    }
 
     // Auto-detect and compact any empty vertical voids within columns
     geometry.compactAndFillGaps();
@@ -1202,12 +1380,19 @@ window.RedditPro.Masonry = (function () {
 
     if (allSentinels.length === 0) return;
 
-    // The genuine active sentinel is the very last one at the bottom of the feed
-    const activeSentinel = allSentinels[allSentinels.length - 1];
+    // Never reactivate a sentinel that was already spent by a direct fetch
+    const liveSentinels = allSentinels.filter(
+      (el) => el.getAttribute('data-rg-spent-sentinel') !== '1'
+    );
+    if (liveSentinels.length === 0) return;
 
-    // Deactivate and neutralize all previous, spent sentinels so they never break the grid
-    for (let i = 0; i < allSentinels.length - 1; i++) {
+    // The genuine active sentinel is the very last live one at the bottom of the feed
+    const activeSentinel = liveSentinels[liveSentinels.length - 1];
+
+    // Deactivate and neutralize all previous/spent sentinels so they never break the grid
+    for (let i = 0; i < allSentinels.length; i++) {
       const old = allSentinels[i];
+      if (old === activeSentinel) continue;
       old.removeAttribute('data-rg-sentinel');
       old.setAttribute('data-rg-spent-sentinel', '1');
       old.style.setProperty('display', 'none', 'important');
@@ -1245,10 +1430,11 @@ window.RedditPro.Masonry = (function () {
   function neutralizeEmptyBreakNodes(container) {
     if (!container) return;
 
-    // Completely collapse and hide any hr, separator or divider elements anywhere in the feed
+    // Completely collapse and hide any hr, separator or divider elements (never hiding post/feed containers)
     container
       .querySelectorAll('hr, [role="separator"], shreddit-separator, [data-testid*="separator"], [data-testid*="divider"]')
       .forEach((sep) => {
+        if (sep.matches?.(POST_SELECTORS) || sep.querySelector?.(POST_SELECTORS)) return;
         const sepEl = /** @type {any} */ (sep);
         if (sepEl.style) {
           sepEl.style.setProperty('display', 'none', 'important');
@@ -1264,7 +1450,8 @@ window.RedditPro.Masonry = (function () {
       if (
         child.matches?.(
           'hr, [role="separator"], shreddit-separator, [data-testid*="separator"], [data-testid*="divider"]'
-        )
+        ) &&
+        !child.querySelector?.(POST_SELECTORS)
       ) {
         child.style.setProperty('display', 'none', 'important');
         child.style.setProperty('height', '0px', 'important');
@@ -1401,11 +1588,8 @@ window.RedditPro.Masonry = (function () {
         geometry.placeCard(card, currentHeight, null, 'CONFIRMED');
       }
     } else {
-      // Step 1: Detect and compact any existing in-column gaps left by removed or hidden posts.
-      // Already loaded posts strictly stay in their assigned columns (fixed position).
-      geometry.compactAndFillGaps();
-
-      // Step 2: Append-only placement: newly arrived cards are directed into the shortest column (filling cross-column voids)
+      // Step 1: Append-only placement: newly arrived cards are directed into the shortest column
+      // (filling cross-column voids without moving already-loaded cards out of their fixed columns)
       for (const card of allCards) {
         if (isCardIgnoredOrHidden(card)) {
           const gridItem = card.closest('faceplate-tracker') || card;
@@ -1435,7 +1619,7 @@ window.RedditPro.Masonry = (function () {
         geometry.placeCard(card, currentHeight, null, 'PROVISIONAL');
       }
 
-      // Step 3: Final in-column gap compaction pass to ensure zero gaps across all columns
+      // Step 2: Single self-healing in-column gap & overlap compaction pass
       geometry.compactAndFillGaps();
     }
 
@@ -1503,7 +1687,85 @@ window.RedditPro.Masonry = (function () {
 
     if (cleanups.length > 0) {
       mediaListeners.set(el, cleanups);
+      // Register with FinalizationRegistry for fallback cleanup (P6)
+      if (finalizationRegistry) {
+        finalizationRegistry.register(el, el);
+      }
     }
+  }
+
+  /**
+   * Culls media elements (images) from a card that is far offscreen
+   * to save memory/CPU. Preserves the exact rendered box to guarantee zero CLS (P4).
+   * Only images that have already finished loading are eligible, so network
+   * traffic is never restarted and no reparsing occurs on restore.
+   * @param {Element} card
+   */
+  function cullMedia(card) {
+    const gridItem = card.closest('faceplate-tracker') || card;
+    if (gridItem.hasAttribute('data-rg-media-culled')) return;
+
+    // Never cull a card whose height is not yet registered (avoids placeholder thrash)
+    const record = geometry.getCardRecord(card);
+    if (!record || !record.height) return;
+
+    // Only cull long feeds; short feeds keep everything warm
+    const pageHeight = window.innerHeight || 800;
+    if (geometry.getMaxHeight() < pageHeight * 4) return;
+
+    const media = getMediaElementsDeep(card).filter((node) => {
+      if (node.tagName.toLowerCase() !== 'img') return false;
+      // Only strip already-decoded images
+      if (!node.complete || !node.naturalWidth) return false;
+      // Never touch images inside the visible box
+      const rect = node.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return false;
+      return !node.dataset.rgOriginalSrc;
+    });
+
+    if (media.length === 0) return;
+    gridItem.setAttribute('data-rg-media-culled', 'true');
+
+    media.forEach((node) => {
+      const rect = node.getBoundingClientRect();
+      // Freeze the exact box so removing src cannot change layout
+      node.dataset.rgOriginalSrc = node.currentSrc || node.src || '';
+      node.dataset.rgOriginalSrcset = node.getAttribute('srcset') || '';
+      node.dataset.rgCullW = String(Math.round(rect.width));
+      node.dataset.rgCullH = String(Math.round(rect.height));
+
+      node.style.setProperty('width', `${Math.round(rect.width)}px`, 'important');
+      node.style.setProperty('height', `${Math.round(rect.height)}px`, 'important');
+      node.removeAttribute('srcset');
+      node.removeAttribute('src');
+    });
+  }
+
+  /**
+   * Restores culled media on a card that has scrolled back toward the viewport (P4).
+   * @param {Element} card
+   */
+  function restoreMedia(card) {
+    const gridItem = card.closest('faceplate-tracker') || card;
+    if (!gridItem.hasAttribute('data-rg-media-culled')) return;
+    gridItem.removeAttribute('data-rg-media-culled');
+
+    getMediaElementsDeep(card).forEach((node) => {
+      if (node.tagName.toLowerCase() !== 'img') return;
+      if (!node.dataset.rgOriginalSrc) return;
+
+      const src = node.dataset.rgOriginalSrc;
+      const srcset = node.dataset.rgOriginalSrcset;
+      delete node.dataset.rgOriginalSrc;
+      delete node.dataset.rgOriginalSrcset;
+      delete node.dataset.rgCullW;
+      delete node.dataset.rgCullH;
+
+      node.style.removeProperty('width');
+      node.style.removeProperty('height');
+      if (srcset) node.setAttribute('srcset', srcset);
+      if (src) node.setAttribute('src', src);
+    });
   }
 
   /**
@@ -1605,6 +1867,11 @@ window.RedditPro.Masonry = (function () {
       }
       observer.observe(el);
       attachImageListeners(el);
+
+      // Register with viewport observer for offscreen culling (P4)
+      if (viewportObserver) {
+        viewportObserver.observe(gridItem);
+      }
 
       // Pre-allocate initial span from estimated height so new cards never collapse to 0 or 40px
       const estimated = getEstimatedHeight(el);
@@ -1839,6 +2106,13 @@ window.RedditPro.Masonry = (function () {
     const feed = activeObservedFeed || getActiveFeedContainer();
     const root = feed || document;
 
+    // Prune disconnected nodes from incremental tracking set
+    for (const node of knownPosts) {
+      if (!node || !node.isConnected) {
+        knownPosts.delete(node);
+      }
+    }
+
     processGridHeaders(false);
 
     const rawCards = Array.from(root.querySelectorAll(POST_SELECTORS));
@@ -1867,6 +2141,7 @@ window.RedditPro.Masonry = (function () {
       geometry.reset(effectiveColumns || 3, rect.width || 1200, colGap, rowGap);
     }
 
+    knownPosts.clear();
     processGridHeaders(true);
 
     const root = container || document;
@@ -1880,6 +2155,10 @@ window.RedditPro.Masonry = (function () {
       heightCache.delete(el);
       processCard(el, true);
     });
+    // Flush queued placements immediately so initial load renders with zero blank frames
+    if (resizeQueue.size > 0) {
+      flush();
+    }
     anchorSentinel(container);
   }
 
@@ -1892,6 +2171,10 @@ window.RedditPro.Masonry = (function () {
     if (sidebarObserver && activeObservedSidebar) {
       sidebarObserver.unobserve(activeObservedSidebar);
       activeObservedSidebar = null;
+    }
+    if (viewportObserver) {
+      viewportObserver.disconnect();
+      viewportObserver = null;
     }
     resizeQueue.clear();
     resizePending = false;

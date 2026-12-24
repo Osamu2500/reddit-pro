@@ -40,7 +40,14 @@ body:not([data-reddit-grid-cols="1"]) .Post {
     transform        0.2s ease,
     background       0.2s ease,
     opacity          0.2s ease !important;
-  will-change: transform, opacity !important;
+}
+
+/* Fluid column-transition animation only during active column resize */
+body:not([data-reddit-grid-cols="1"]) [data-rg-resizing="1"] :is(faceplate-tracker, shreddit-post, .Post) {
+  transition:
+    transform 260ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity   180ms ease !important;
+  will-change: transform !important;
 }
 
 /* ENTRANCE */

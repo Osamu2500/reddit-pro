@@ -215,8 +215,8 @@ window.RedditPro.Lifecycle = (function() {
     ].includes(pageType);
 
     if (isFeedLike && (!running || path !== lastRoutedPath)) {
-      setTimeout(() => window.RedditPro.Masonry?.sweepAll?.(), 80);
-      setTimeout(() => window.RedditPro.Masonry?.sweepAll?.(), 400);
+      setTimeout(() => window.RedditPro.Masonry?.sweepNew?.(), 80);
+      setTimeout(() => window.RedditPro.Masonry?.sweepNew?.(), 400);
     }
     lastRoutedPath = path;
   }

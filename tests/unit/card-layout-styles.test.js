@@ -96,6 +96,15 @@ describe('Post card content polish', () => {
     expect(themeCss).toContain('z-index: 99999 !important');
   });
 
+  it('never hides faceplate-partial or shreddit-async-loader wrappers that contain posts when new batches load', () => {
+    expect(layoutCss).toContain(
+      "faceplate-batch:has(~ faceplate-batch) :is(faceplate-partial, shreddit-async-loader):not(:has(shreddit-post, article, .Post))"
+    );
+    expect(layoutCss).toContain(
+      ":is(faceplate-partial, shreddit-async-loader):has(~ :is(faceplate-batch, faceplate-tracker, shreddit-post)):not([data-rg-sentinel='1']):not(:has(shreddit-post, article, .Post))"
+    );
+  });
+
   it('eliminates trailing divider lines, hr tags, and wrapper article bottom borders at the end of posts', () => {
     const cardsCss = fs.readFileSync(path.resolve(process.cwd(), 'content/styles/cards.css'), 'utf8');
     const layoutCss = fs.readFileSync(path.resolve(process.cwd(), 'content/styles/layout.css'), 'utf8');

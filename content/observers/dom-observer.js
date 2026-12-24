@@ -24,6 +24,7 @@ window.RedditPro.DOMObserver = (function () {
       --button-border-radius: 8px !important;
       --rem-button-border-radius: 0.5rem !important;
       --radius-full: 8px !important;
+      --radius-pill: 8px !important;
       --faceplate-button-border-radius: 8px !important;
       --color-button-border-radius: 8px !important;
       --shreddit-button-border-radius: 8px !important;
@@ -31,9 +32,64 @@ window.RedditPro.DOMObserver = (function () {
       --rpl-button-border-radius: 8px !important;
       border-radius: 8px !important;
     }
-    :host(:is(button, shreddit-join-button, rpl-join-button, shreddit-vote-buttons, shreddit-comment-button, shreddit-crosspost-button, shreddit-repost-button, rpl-crosspost-button, rpl-repost-button, shreddit-post-share-button, shreddit-share-button, rpl-share-button)) {
+    :host(:is(button, shreddit-join-button, rpl-join-button, shreddit-vote-buttons, vote-buttons, rpl-vote-buttons, shreddit-comment-button, shreddit-crosspost-button, shreddit-repost-button, rpl-crosspost-button, rpl-repost-button, shreddit-post-share-button, shreddit-share-button, rpl-share-button)) {
       overflow: hidden !important;
       border-radius: 8px !important;
+    }
+    :is(
+      [data-post-click-location="vote"],
+      [data-post-click-location="comments"],
+      [data-post-click-location="share"],
+      [data-post-click-location="crosspost"],
+      [data-post-click-location="repost"],
+      [data-post-click-location="reshare"],
+      [data-testid="comments-button"],
+      shreddit-vote-buttons,
+      vote-buttons,
+      rpl-vote-buttons,
+      shreddit-comment-button,
+      shreddit-post-share-button,
+      shreddit-share-button,
+      rpl-share-button,
+      shreddit-crosspost-button,
+      shreddit-repost-button,
+      rpl-crosspost-button,
+      rpl-repost-button,
+      button[aria-label*="comment" i],
+      button[aria-label*="share" i],
+      button[aria-label*="crosspost" i],
+      button[aria-label*="repost" i],
+      button[aria-label*="reshare" i],
+      a[data-click-id="comments"],
+      a[data-click-id="share"]
+    ) {
+      border-radius: 8px !important;
+      --button-border-radius: 8px !important;
+      --radius-full: 8px !important;
+      --rpl-radius-full: 8px !important;
+    }
+    :is(
+      button[aria-label*="crosspost" i],
+      button[aria-label*="repost" i],
+      button[aria-label*="reshare" i],
+      [data-post-click-location="crosspost"],
+      [data-post-click-location="repost"],
+      [data-post-click-location="reshare"],
+      shreddit-crosspost-button,
+      shreddit-repost-button,
+      rpl-crosspost-button,
+      rpl-repost-button
+    ) {
+      display: inline-flex !important;
+      align-items: center !important;
+      justify-content: center !important;
+      height: 32px !important;
+      max-height: 32px !important;
+      min-width: 32px !important;
+      border-radius: 8px !important;
+      background: var(--rg-btn-bg, #1a1a1b) !important;
+      border: 1px solid var(--rg-btn-border, rgba(255, 255, 255, 0.12)) !important;
+      box-sizing: border-box !important;
     }
     :host(:is(shreddit-crosspost-button, shreddit-repost-button, rpl-crosspost-button, rpl-repost-button)) {
       display: inline-flex !important;
@@ -92,6 +148,7 @@ window.RedditPro.DOMObserver = (function () {
     }
     button,
     [role="button"],
+    [rpl],
     a,
     div,
     span,
@@ -138,15 +195,17 @@ window.RedditPro.DOMObserver = (function () {
    */
   function deepPierceSquircle(rootNode, force = false) {
     if (!rootNode) return;
+    const elWithShadow = /** @type {any} */ (rootNode);
+    // Always check shadowRoot even if already visited, in case a web component hydrated its shadowRoot late
+    if (elWithShadow.shadowRoot) {
+      const needsStyle = !elWithShadow.shadowRoot.querySelector('style[data-rg-squircle]');
+      injectSquircleToShadow(elWithShadow.shadowRoot);
+      if (force || needsStyle || !processedSquircleRoots.has(elWithShadow.shadowRoot)) {
+        deepPierceSquircle(elWithShadow.shadowRoot, force || needsStyle);
+      }
+    }
     if (!force && processedSquircleRoots.has(rootNode)) return;
     processedSquircleRoots.add(rootNode);
-
-    // 1. If this node has an open shadowRoot, inject squircle style and recurse inside it
-    const elWithShadow = /** @type {any} */ (rootNode);
-    if (elWithShadow.shadowRoot) {
-      injectSquircleToShadow(elWithShadow.shadowRoot);
-      deepPierceSquircle(elWithShadow.shadowRoot, force);
-    }
 
     if (rootNode.nodeType === 1) {
       const el = /** @type {HTMLElement} */ (rootNode);
@@ -600,43 +659,40 @@ window.RedditPro.DOMObserver = (function () {
     }
   }
 
+  const SEPARATOR_SELECTOR =
+    'hr, [role="separator"], shreddit-separator, [data-testid*="separator"], [data-testid*="divider"]';
+  const PROTECTED_CONTAINER_SELECTOR =
+    'shreddit-post, shreddit-ad-post, article, .Post, faceplate-batch, shreddit-feed, profile-feed, shreddit-profile-feed, main';
+
+  /** @param {Element} el */
+  function hideSeparatorSafely(el) {
+    if (!el || el.nodeType !== 1) return false;
+    // Never hide an element that is or contains a post, batch, or feed container
+    if (el.matches?.(PROTECTED_CONTAINER_SELECTOR)) return false;
+    if (el.querySelector?.(PROTECTED_CONTAINER_SELECTOR)) return false;
+    const htmlEl = /** @type {any} */ (el);
+    if (htmlEl.style) {
+      htmlEl.style.setProperty('display', 'none', 'important');
+      htmlEl.style.setProperty('height', '0px', 'important');
+      htmlEl.style.setProperty('margin', '0px', 'important');
+      htmlEl.style.setProperty('padding', '0px', 'important');
+      htmlEl.style.setProperty('border', 'none', 'important');
+    }
+    return true;
+  }
+
   /** @param {Element} root */
   function handleAddedNode(root) {
     if (root.nodeType !== 1) return;
 
-    // Immediately eliminate any separators or horizontal lines in this added subtree
-    if (
-      root.matches?.(
-        'hr, [role="separator"], shreddit-separator, [data-testid*="separator"], [data-testid*="divider"], [class*="separator"], [class*="divider"]'
-      )
-    ) {
+    // Immediately eliminate genuine separators or horizontal lines (never hiding post/feed containers)
+    if (root.matches?.(SEPARATOR_SELECTOR)) {
       root.setAttribute('data-rg-processed', 'true');
-      const rootEl = /** @type {any} */ (root);
-      if (rootEl.style) {
-        rootEl.style.setProperty('display', 'none', 'important');
-        rootEl.style.setProperty('height', '0px', 'important');
-        rootEl.style.setProperty('margin', '0px', 'important');
-        rootEl.style.setProperty('padding', '0px', 'important');
-        rootEl.style.setProperty('border', 'none', 'important');
-      }
-      return;
+      if (hideSeparatorSafely(root)) return;
     }
 
     if (root.querySelectorAll) {
-      root
-        .querySelectorAll(
-          'hr, [role="separator"], shreddit-separator, [data-testid*="separator"], [data-testid*="divider"], [class*="separator"], [class*="divider"]'
-        )
-        .forEach((sep) => {
-          const sepEl = /** @type {any} */ (sep);
-          if (sepEl.style) {
-            sepEl.style.setProperty('display', 'none', 'important');
-            sepEl.style.setProperty('height', '0px', 'important');
-            sepEl.style.setProperty('margin', '0px', 'important');
-            sepEl.style.setProperty('padding', '0px', 'important');
-            sepEl.style.setProperty('border', 'none', 'important');
-          }
-        });
+      root.querySelectorAll(SEPARATOR_SELECTOR).forEach(hideSeparatorSafely);
 
       // Strip border-bottom and padding from any wrapper article containing shreddit-post
       root.querySelectorAll('article:has(shreddit-post), faceplate-tracker:has(shreddit-post)').forEach((el) => {
@@ -793,8 +849,10 @@ window.RedditPro.DOMObserver = (function () {
         feed.appendChild(fragment);
       }
 
-      // Re-observe feed container and recalculate layout
-      if (window.RedditPro?.Masonry?.observeFeedContainer) {
+      // Sweep only new posts so already-loaded cards stay 100% locked in place
+      if (window.RedditPro?.Masonry?.sweepNew) {
+        window.RedditPro.Masonry.sweepNew();
+      } else if (window.RedditPro?.Masonry?.observeFeedContainer) {
         window.RedditPro.Masonry.observeFeedContainer();
       }
     } catch {
@@ -1017,20 +1075,7 @@ window.RedditPro.DOMObserver = (function () {
       'shreddit-feed, profile-feed, shreddit-profile-feed, shreddit-user-feed, [data-testid="post-list"]'
     );
     if (feed) {
-      feed
-        .querySelectorAll(
-          'hr, [role="separator"], shreddit-separator, [data-testid*="separator"], [data-testid*="divider"]'
-        )
-        .forEach((el) => {
-          const sep = /** @type {any} */ (el);
-          if (sep.style) {
-            sep.style.setProperty('display', 'none', 'important');
-            sep.style.setProperty('height', '0px', 'important');
-            sep.style.setProperty('margin', '0px', 'important');
-            sep.style.setProperty('padding', '0px', 'important');
-            sep.style.setProperty('border', 'none', 'important');
-          }
-        });
+      feed.querySelectorAll(SEPARATOR_SELECTOR).forEach(hideSeparatorSafely);
     }
   }
 

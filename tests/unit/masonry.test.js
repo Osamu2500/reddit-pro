@@ -2201,5 +2201,304 @@ describe('Masonry layout engine & responsive columns', () => {
         expect(post.getAttribute('data-rg-stable')).toBe('1');
       });
     });
+
+    it('never routes full-width headers from ResizeObserver into 1-column card placement', () => {
+      const feed = document.createElement('shreddit-feed');
+      feed.style.display = 'grid';
+      feed.style.gridTemplateColumns = 'repeat(3, 300px)';
+      feed.style.rowGap = '12px';
+      feed.getBoundingClientRect = () => ({
+        width: 924,
+        height: 1000,
+        top: 0,
+        right: 924,
+        bottom: 1000,
+        left: 0,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      });
+      document.body.append(feed);
+
+      window.RedditPro.Settings.get = () => ({
+        columns: '3',
+        autoFit: false,
+        masonry: true,
+        columnGap: 12,
+        rowGap: 12,
+      });
+
+      const header = document.createElement('faceplate-tab-group');
+      let headerHeight = 48;
+      header.getBoundingClientRect = () => ({
+        width: 924,
+        height: headerHeight,
+        top: 0,
+        right: 924,
+        bottom: headerHeight,
+        left: 0,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      });
+      feed.append(header);
+
+      const posts = [];
+      for (let i = 0; i < 3; i++) {
+        const post = document.createElement('shreddit-post');
+        post.id = `t3_hdr_test_${i}`;
+        post.getBoundingClientRect = () => ({
+          width: 290,
+          height: 250,
+          top: 0,
+          right: 290,
+          bottom: 250,
+          left: 0,
+          x: 0,
+          y: 0,
+          toJSON: () => ({}),
+        });
+        posts.push(post);
+        feed.append(post);
+      }
+
+      window.RedditPro.Masonry.observeFeedContainer();
+      window.RedditPro.Masonry.sweepAll();
+      runFrames();
+
+      // Simulate ResizeObserver firing because the header expanded after hydration
+      headerHeight = 96;
+      const cardObserver = mockResizeCallbacks[0];
+      expect(cardObserver).toBeDefined();
+      cardObserver.callback([
+        {
+          target: header,
+          contentRect: { width: 924, height: headerHeight },
+        },
+      ]);
+      runFrames();
+
+      // Header must stay full-width (NOT assigned a 1-column slot in cardRecords)
+      expect(header.style.gridColumn).toBe('1 / -1');
+      const geom = window.RedditPro.Masonry.getGeometry();
+      expect(geom.cardRecords.size).toBe(3);
+
+      // All 3 top-row posts must remain aligned at the exact same starting track
+      const track0 = posts[0].getAttribute('data-rg-track');
+      expect(posts[1].getAttribute('data-rg-track')).toBe(track0);
+      expect(posts[2].getAttribute('data-rg-track')).toBe(track0);
+    });
+
+    it('places cards synchronously during sweepAll to eliminate blank initial frames', () => {
+      const feed = document.createElement('shreddit-feed');
+      feed.style.display = 'grid';
+      feed.style.gridTemplateColumns = 'repeat(2, 300px)';
+      feed.style.rowGap = '12px';
+      feed.getBoundingClientRect = () => ({
+        width: 612,
+        height: 1000,
+        top: 0,
+        right: 612,
+        bottom: 1000,
+        left: 0,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      });
+      document.body.append(feed);
+
+      window.RedditPro.Settings.get = () => ({
+        columns: '2',
+        autoFit: false,
+        masonry: true,
+        columnGap: 12,
+        rowGap: 12,
+      });
+
+      const post1 = document.createElement('shreddit-post');
+      post1.id = 't3_sync_1';
+      post1.getBoundingClientRect = () => ({
+        width: 290,
+        height: 220,
+        top: 0,
+        right: 290,
+        bottom: 220,
+        left: 0,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      });
+      const post2 = document.createElement('shreddit-post');
+      post2.id = 't3_sync_2';
+      post2.getBoundingClientRect = () => ({
+        width: 290,
+        height: 260,
+        top: 0,
+        right: 290,
+        bottom: 260,
+        left: 0,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      });
+      feed.append(post1, post2);
+
+      // Call sweepAll WITHOUT calling runFrames() afterwards
+      window.RedditPro.Masonry.sweepAll();
+
+      expect(post1.getAttribute('data-rg-stable')).toBe('1');
+      expect(post1.getAttribute('data-rg-col')).toBe('0');
+      expect(post1.getAttribute('data-rg-track')).toBe('1');
+      expect(post2.getAttribute('data-rg-stable')).toBe('1');
+      expect(post2.getAttribute('data-rg-col')).toBe('1');
+      expect(post2.getAttribute('data-rg-track')).toBe('1');
+    });
+
+    it('syncs geometry rowGap with container computed rowGap during flush', () => {
+      const feed = document.createElement('shreddit-feed');
+      feed.style.display = 'grid';
+      feed.style.gridTemplateColumns = 'repeat(2, 300px)';
+      feed.style.rowGap = '16px';
+      feed.style.columnGap = '16px';
+      feed.getBoundingClientRect = () => ({
+        width: 616,
+        height: 1000,
+        top: 0,
+        right: 616,
+        bottom: 1000,
+        left: 0,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      });
+      document.body.append(feed);
+
+      window.RedditPro.Settings.get = () => ({
+        columns: '2',
+        autoFit: false,
+        masonry: true,
+        columnGap: 12,
+        rowGap: 12,
+      });
+
+      const post = document.createElement('shreddit-post');
+      post.id = 't3_gap_sync';
+      post.getBoundingClientRect = () => ({
+        width: 290,
+        height: 300,
+        top: 0,
+        right: 290,
+        bottom: 300,
+        left: 0,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      });
+      feed.append(post);
+
+      window.RedditPro.Masonry.sweepAll();
+
+      const geom = window.RedditPro.Masonry.getGeometry();
+      expect(geom.rowGap).toBe(16);
+      expect(geom.colGap).toBe(16);
+      // With 16px rowGap and 300px height: ceil((300 + 16) / 17) = 19 (not 24 with 12px!)
+      expect(post.getAttribute('data-rg-span')).toBe('19');
+    });
+
+    it('prevents card overlap when a placed card grows in height without a ResizeObserver event', () => {
+      const feed = document.createElement('shreddit-feed');
+      feed.style.display = 'grid';
+      feed.style.gridTemplateColumns = 'repeat(2, 300px)';
+      feed.style.rowGap = '16px';
+      feed.style.columnGap = '16px';
+      feed.getBoundingClientRect = () => ({
+        width: 616,
+        height: 1200,
+        top: 0,
+        right: 616,
+        bottom: 1200,
+        left: 0,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      });
+      document.body.append(feed);
+
+      window.RedditPro.Settings.get = () => ({
+        columns: '2',
+        autoFit: false,
+        masonry: true,
+        columnGap: 16,
+        rowGap: 16,
+      });
+
+      let card1Height = 180;
+      const card1 = document.createElement('shreddit-post');
+      card1.id = 't3_overlap_top';
+      card1.getBoundingClientRect = () => ({
+        width: 290,
+        height: card1Height,
+        top: 0,
+        right: 290,
+        bottom: card1Height,
+        left: 0,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      });
+
+      const card2 = document.createElement('shreddit-post');
+      card2.id = 't3_overlap_col1';
+      card2.getBoundingClientRect = () => ({
+        width: 290,
+        height: 500,
+        top: 0,
+        right: 290,
+        bottom: 500,
+        left: 0,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      });
+
+      const card3 = document.createElement('shreddit-post');
+      card3.id = 't3_overlap_below';
+      card3.getBoundingClientRect = () => ({
+        width: 290,
+        height: 250,
+        top: 0,
+        right: 290,
+        bottom: 250,
+        left: 0,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      });
+
+      feed.append(card1, card2, card3);
+      window.RedditPro.Masonry.sweepAll();
+
+      // card1 is in col 0 at track 1 (180px -> span 12)
+      // card3 is in col 0 directly below card1
+      expect(card1.getAttribute('data-rg-col')).toBe('0');
+      expect(card3.getAttribute('data-rg-col')).toBe('0');
+      const initialTrack3 = parseInt(card3.getAttribute('data-rg-track'), 10);
+      expect(initialTrack3).toBe(1 + parseInt(card1.getAttribute('data-rg-span'), 10));
+
+      // Now card1's image finishes loading inside Shadow DOM and grows to 450px
+      // WITHOUT firing ResizeObserver
+      card1Height = 450;
+      window.RedditPro.Masonry.compactAndFillGaps();
+
+      const updatedSpan1 = parseInt(card1.getAttribute('data-rg-span'), 10);
+      const updatedTrack3 = parseInt(card3.getAttribute('data-rg-track'), 10);
+      // card1 must expand to cover 450px (ceil((450 + 16) / 17) = 28)
+      expect(updatedSpan1).toBe(28);
+      // card3 must shift down so it starts strictly below card1 with ZERO overlap
+      expect(updatedTrack3).toBe(1 + updatedSpan1);
+      // card2 in column 1 must stay untouched
+      expect(card2.getAttribute('data-rg-col')).toBe('1');
+      expect(card2.getAttribute('data-rg-track')).toBe('1');
+    });
   });
 });
