@@ -304,18 +304,19 @@ body:not([data-reddit-grid-cols='1']):not([data-reddit-grid-hide-sidebar='true']
   z-index: 10 !important;
 }
 
-/* Explicitly keep Reddit's modern left nav container visible when Hide Sidebar is OFF */
+/* Explicitly keep Reddit's modern left nav container visible above the backdrop when Hide Sidebar is OFF */
 body:not([data-reddit-grid-cols='1']):not([data-reddit-grid-hide-sidebar='true'])
-  flex-left-nav-container#left-sidebar-container[expanded='1'] {
+  flex-left-nav-container#left-sidebar-container:is([expanded='1'], [expanded='true'], [open]) {
   display: block !important;
   visibility: visible !important;
   width: 272px !important;
   min-width: 272px !important;
   max-width: 272px !important;
+  z-index: 200 !important;
 }
 
 body:not([data-reddit-grid-cols='1']):not([data-reddit-grid-hide-sidebar='true'])
-  flex-left-nav-container#left-sidebar-container[expanded='1']
+  flex-left-nav-container#left-sidebar-container:is([expanded='1'], [expanded='true'], [open])
   > #flex-left-nav-container {
   display: block !important;
   visibility: visible !important;
@@ -323,6 +324,9 @@ body:not([data-reddit-grid-cols='1']):not([data-reddit-grid-hide-sidebar='true']
   min-width: 272px !important;
   top: var(--reddit-topbar-height, 56px) !important;
   height: calc(100vh - var(--reddit-topbar-height, 56px)) !important;
+  z-index: 200 !important;
+  background: var(--color-neutral-background, #0e1113) !important;
+  overflow-y: auto !important;
 }
 
 /* Top-level content wrapper in the page grid occupies column 2 when sidebar is present */
