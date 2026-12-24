@@ -1130,16 +1130,38 @@ window.RedditPro.DOMObserver = (function () {
     }
   }
 
+  function ensureLeftNavLoaded() {
+    const container = document.getElementById('left-nav-persistent-container');
+    if (!container) return;
+    container
+      .querySelectorAll('faceplate-partial, faceplate-loader')
+      .forEach((el) => {
+        const anyEl = /** @type {any} */ (el);
+        try {
+          if (el.getAttribute('loading') === 'lazy') {
+            el.setAttribute('loading', 'eager');
+            anyEl.loading = 'eager';
+          }
+          if (typeof anyEl.loadContent === 'function') anyEl.loadContent();
+          else if (typeof anyEl.load === 'function') anyEl.load();
+        } catch {
+          // ignore
+        }
+      });
+  }
+
   /** @param {Event} e */
   function onSidebarToggleClick(e) {
     const target = /** @type {Element | null} */ (e.target);
     if (
       target &&
       target.closest?.(
-        'button[aria-label*="Navigation" i], #left-sidebar-container button, reddit-sidebar-nav button'
+        '#navbar-menu-button, #left-sidebar-toggle, button[aria-label*="Navigation" i], #left-sidebar-container button, reddit-sidebar-nav button'
       )
     ) {
+      ensureLeftNavLoaded();
       setTimeout(() => {
+        ensureLeftNavLoaded();
         window.RedditPro.Masonry?.observeSidebarContainer?.();
       }, 60);
     }

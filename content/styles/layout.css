@@ -654,6 +654,26 @@ body:not([data-reddit-grid-cols='1']) faceplate-partial {
   display: contents !important;
 }
 
+/* Keep the modern #left-nav-drawer dialog panel visible and above the feed when open */
+body:not([data-reddit-grid-cols='1']):not([data-reddit-grid-hide-sidebar='true']) #left-nav-drawer::part(base) {
+  z-index: 200 !important;
+}
+
+body:not([data-reddit-grid-cols='1']):not([data-reddit-grid-hide-sidebar='true']) #left-nav-drawer::part(panel) {
+  z-index: 201 !important;
+  background: var(--color-neutral-background, #0e1113) !important;
+  min-width: 272px !important;
+}
+
+body:not([data-reddit-grid-cols='1']):not([data-reddit-grid-hide-sidebar='true'])
+  #left-nav-persistent-container
+  :is(faceplate-partial, shreddit-async-loader, faceplate-loader) {
+  display: block !important;
+  visibility: visible !important;
+  height: auto !important;
+  min-height: 0 !important;
+}
+
 /* Spent sentinels and intermediate batch loaders must NEVER take up grid space or create full-width barriers.
    CRITICAL: Never hide wrappers that actually contain posts (:not(:has(shreddit-post, article, .Post)))! */
 body:not([data-reddit-grid-cols='1']) [data-rg-spent-sentinel='1']:not(:has(shreddit-post, article, .Post)),
