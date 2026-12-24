@@ -484,6 +484,28 @@ body:not([data-reddit-grid-cols='1']) main {
   margin-top: 0 !important;
 }
 
+/* Expand feed-wrapping containers on Custom Feeds (/u/.../m/...), Communities (/r/...),
+   Profiles (/u/...), Saved, and Search so Reddit's centered max-w-* wrappers never squish columns. */
+body:not([data-reddit-grid-cols='1']):not(.rg-page-post):not(.rg-page-wiki):not(.rg-page-about):not(
+    .rg-page-submit
+  ):not(.rg-page-notifications):not(.rg-page-messages):not(.rg-page-settings):not(.rg-page-mod):not(
+    .rg-page-standalone
+  )
+  :is(
+    main > div:has(shreddit-feed, shreddit-profile-feed, profile-feed, shreddit-user-feed, shreddit-custom-feed, custom-feed, [data-testid='post-list'], [data-testid='profile-feed'], [data-testid='search-results']),
+    div:has(> shreddit-feed, > shreddit-profile-feed, > profile-feed, > shreddit-user-feed, > shreddit-custom-feed, > custom-feed),
+    div[class*='max-w-']:has(shreddit-feed, shreddit-profile-feed, profile-feed, shreddit-user-feed, shreddit-custom-feed, custom-feed, shreddit-post, article),
+    .main-container > div:has(shreddit-feed, shreddit-profile-feed, profile-feed, shreddit-user-feed, shreddit-custom-feed, custom-feed, shreddit-post, article),
+    [class*='main-container'] > div:has(shreddit-feed, shreddit-profile-feed, profile-feed, shreddit-user-feed, shreddit-custom-feed, custom-feed, shreddit-post, article)
+  ) {
+  max-width: 100% !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  margin-left: 0 !important;
+  margin-right: 0 !important;
+  box-sizing: border-box !important;
+}
+
 /* =====================================================================
    FEED GRID CONTAINERS
    ===================================================================== */

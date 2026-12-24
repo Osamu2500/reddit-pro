@@ -24,7 +24,12 @@ window.RedditPro.Masonry = (function () {
     'shreddit-feed',
     'shreddit-profile-feed',
     'profile-feed',
+    'shreddit-user-feed',
+    'shreddit-custom-feed',
+    'custom-feed',
     '[data-testid="post-list"]',
+    '[data-testid="profile-feed"]',
+    '[data-testid="search-results"]',
     'main > div:has(> shreddit-post)',
     'main > div:has(> article)',
   ];
@@ -46,7 +51,12 @@ window.RedditPro.Masonry = (function () {
     'shreddit-feed',
     'shreddit-profile-feed',
     'profile-feed',
+    'shreddit-user-feed',
+    'shreddit-custom-feed',
+    'custom-feed',
     '[data-testid="post-list"]',
+    '[data-testid="profile-feed"]',
+    '[data-testid="search-results"]',
     'main > div:has(> shreddit-post)',
     'main > div:has(> article)',
   ].join(',');
@@ -381,11 +391,19 @@ window.RedditPro.Masonry = (function () {
           const id = colArray[compactedIndex];
           const record = this.cardRecords.get(id);
 
-          // If record does not exist, was removed from DOM, or is ignored/hidden (inline OR computed CSS):
+          // Live border-box read once per card: catches both CSS/adblocker-hidden cards (height === 0)
+          // and media/Shadow DOM growth without calling expensive getComputedStyle on visible cards.
+          const liveRect =
+            record && record.card && record.card.isConnected && record.card.getBoundingClientRect
+              ? record.card.getBoundingClientRect()
+              : null;
+          const liveHeight = liveRect && liveRect.height > 0 ? Math.round(liveRect.height) : 0;
+
           const isComputedHidden =
             record &&
             record.card &&
             record.card.isConnected &&
+            liveHeight === 0 &&
             typeof getComputedStyle === 'function' &&
             (getComputedStyle(record.card).display === 'none' ||
               (record.gridItem &&
@@ -413,10 +431,6 @@ window.RedditPro.Masonry = (function () {
 
           // Self-healing height check: prevent overlap when media/Shadow DOM expands a card
           // without triggering a matching ResizeObserver update.
-          const liveRect = record.card.getBoundingClientRect
-            ? record.card.getBoundingClientRect()
-            : null;
-          const liveHeight = liveRect && liveRect.height > 0 ? Math.round(liveRect.height) : 0;
           let needsApply = false;
 
           if (
@@ -1144,7 +1158,7 @@ window.RedditPro.Masonry = (function () {
   function getGridContainer(element) {
     if (!element) return null;
     const feed = element.closest(
-      'shreddit-feed, shreddit-profile-feed, profile-feed, [data-testid="post-list"]'
+      'shreddit-feed, shreddit-profile-feed, profile-feed, shreddit-user-feed, shreddit-custom-feed, custom-feed, [data-testid="post-list"], [data-testid="profile-feed"], [data-testid="search-results"]'
     );
     if (feed && getComputedStyle(feed).display.includes('grid')) return feed;
 

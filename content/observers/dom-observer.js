@@ -30,7 +30,7 @@ window.RedditPro.DOMObserver = (function () {
 
   const POST_SELECTOR = 'shreddit-post, shreddit-ad-post, article, .Post';
   const BATCH_SELECTOR =
-    'faceplate-batch, shreddit-feed, profile-feed, shreddit-profile-feed, shreddit-user-feed';
+    'faceplate-batch, shreddit-feed, profile-feed, shreddit-profile-feed, shreddit-user-feed, shreddit-custom-feed, custom-feed, [data-testid="post-list"], [data-testid="profile-feed"], [data-testid="search-results"]';
   const PLAYER_SELECTOR = 'shreddit-player';
   const processedSquircleRoots = new WeakSet();
 
