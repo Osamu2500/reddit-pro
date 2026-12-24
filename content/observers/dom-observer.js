@@ -9,7 +9,22 @@ window.RedditPro.DOMObserver = (function () {
   let observer = null;
   /** @type {number | undefined} */
   let sweepTimer;
+  /** @type {Set<number>} */
+  const squircleTimers = new Set();
   let rafPending = false;
+
+  /**
+   * Schedules a squircle retry timer and removes it from tracking once it fires.
+   * @param {() => void} fn
+   * @param {number} delay
+   */
+  function scheduleSquircleTimer(fn, delay) {
+    const id = setTimeout(() => {
+      squircleTimers.delete(id);
+      fn();
+    }, delay);
+    squircleTimers.add(id);
+  }
   /** @type {Set<Node>} */
   const mutationBatch = new Set();
 
@@ -446,14 +461,40 @@ window.RedditPro.DOMObserver = (function () {
     }
   }
 
+  function ensureSquircleOnPosts() {
+    const posts = document.querySelectorAll('shreddit-post');
+    for (let i = 0; i < posts.length; i++) {
+      const post = /** @type {any} */ (posts[i]);
+      if (post.shadowRoot && !post.shadowRoot.querySelector('style[data-rg-squircle]')) {
+        deepPierceSquircle(post, true);
+        post.setAttribute('data-rg-squircle-done', 'true');
+      }
+    }
+  }
+
   /** @param {Element} node */
   function processPost(node) {
     const settings = window.RedditPro.Settings.get();
 
-    // Ensure squircle styling and Join button positioning are enforced immediately
-    if (!node.hasAttribute('data-rg-squircle-done')) {
-      node.setAttribute('data-rg-squircle-done', 'true');
+    // Ensure squircle styling and Join button positioning are enforced immediately.
+    // Lit often attaches shreddit-post.shadowRoot AFTER the element enters the DOM, so only
+    // mark data-rg-squircle-done once the shadow style is actually present.
+    const postAny = /** @type {any} */ (node);
+    const hasShadowStyle = Boolean(
+      postAny.shadowRoot?.querySelector('style[data-rg-squircle]')
+    );
+    if (!hasShadowStyle) {
       deepPierceSquircle(node, true);
+      if (postAny.shadowRoot?.querySelector('style[data-rg-squircle]')) {
+        node.setAttribute('data-rg-squircle-done', 'true');
+      } else {
+        scheduleSquircleTimer(() => {
+          if (node.isConnected) deepPierceSquircle(node, true);
+        }, 120);
+        scheduleSquircleTimer(() => {
+          if (node.isConnected) deepPierceSquircle(node, true);
+        }, 450);
+      }
       node.addEventListener(
         'mouseenter',
         () => deepPierceSquircle(node, true),
@@ -1077,6 +1118,7 @@ window.RedditPro.DOMObserver = (function () {
     if (feed) {
       feed.querySelectorAll(SEPARATOR_SELECTOR).forEach(hideSeparatorSafely);
     }
+    ensureSquircleOnPosts();
   }
 
   /** @param {Node[]} nodes */
@@ -1168,9 +1210,10 @@ window.RedditPro.DOMObserver = (function () {
     // Existing posts may already be present before the observer is attached.
     handleAddedNode(document.documentElement);
     deepPierceSquircle(document.documentElement);
-    setTimeout(() => deepPierceSquircle(document.documentElement), 150);
-    setTimeout(() => deepPierceSquircle(document.documentElement), 600);
-    setTimeout(() => deepPierceSquircle(document.documentElement), 1500);
+    scheduleSquircleTimer(ensureSquircleOnPosts, 150);
+    scheduleSquircleTimer(ensureSquircleOnPosts, 600);
+    scheduleSquircleTimer(ensureSquircleOnPosts, 1500);
+    scheduleSquircleTimer(ensureSquircleOnPosts, 3000);
     observeFeedEnd();
     window.addEventListener('scroll', handleScrollPreload, { passive: true });
     scheduleNewSweep();
@@ -1187,9 +1230,11 @@ window.RedditPro.DOMObserver = (function () {
     document.removeEventListener('click', onDropdownClick, true);
     scrollPreloadRafPending = false;
     clearTimeout(sweepTimer);
+    squircleTimers.forEach((id) => clearTimeout(id));
+    squircleTimers.clear();
     mutationBatch.clear();
     rafPending = false;
   }
 
-  return { start, stop, triggerNextFeedBatch, fetchBatchDirectly };
+  return { start, stop, triggerNextFeedBatch, fetchBatchDirectly, ensureSquircleOnPosts };
 })();

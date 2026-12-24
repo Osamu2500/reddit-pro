@@ -524,7 +524,6 @@ window.RedditPro.Masonry = (function () {
   const resizeQueue = new Map(); // Card -> measured height
   const heightCache = new WeakMap();
   const mediaListeners = new WeakMap(); // Card -> array of cleanup functions
-  const imgListeners = new WeakSet();
   const postIdCache = new WeakMap(); // Element -> postId memoization (P3)
   const knownPosts = new Set(); // Incremental post tracking: Set<Element> of known posts (P3)
 
@@ -1183,6 +1182,7 @@ window.RedditPro.Masonry = (function () {
     }
     if (card) {
       heightCache.delete(card);
+      knownPosts.delete(card);
       geometry.removeCard(card);
 
       // Clean up media listeners
@@ -1191,7 +1191,6 @@ window.RedditPro.Masonry = (function () {
         cleanups.forEach((fn) => fn());
         mediaListeners.delete(card);
       }
-      imgListeners.delete(card);
     }
   }
 

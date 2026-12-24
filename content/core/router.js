@@ -2,7 +2,6 @@
  * @file router.js
  * @description URL parsing, page classification, and route recognition for Reddit Pro.
  */
-// @ts-nocheck
 window.RedditPro = window.RedditPro || {};
 
 window.RedditPro.Router = (function () {

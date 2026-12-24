@@ -2,7 +2,6 @@
  * @file lifecycle.js
  * @description Master orchestrator that safely mounts and unmounts the extension during SPA navigation.
  */
-// @ts-nocheck
 window.RedditPro = window.RedditPro || {};
 
 window.RedditPro.Lifecycle = (function() {
@@ -288,8 +287,9 @@ window.RedditPro.Lifecycle = (function() {
       return;
     }
 
-    // @ts-ignore
-    clearTimeout(navDebounce);
+    if (navDebounce !== null) {
+      clearTimeout(navDebounce);
+    }
     navDebounce = window.setTimeout(() => applyRoutingLogic(), 250);
   }
 
@@ -300,13 +300,17 @@ window.RedditPro.Lifecycle = (function() {
         if (location.href !== lastUrl) onNavigate();
       }).observe(headForTitle, { childList: true, subtree: false });
     }
-    if (!window.__rpNavListenersAttached) {
+    const win = /** @type {Window & { __rpNavListenersAttached?: boolean }} */ (window);
+    if (!win.__rpNavListenersAttached) {
       window.addEventListener('popstate', () => window.RedditPro?.Lifecycle?.__onNavigate?.());
       window.addEventListener('hashchange', () => window.RedditPro?.Lifecycle?.__onNavigate?.());
-      window.__rpNavListenersAttached = true;
+      win.__rpNavListenersAttached = true;
     }
-    if (!history.pushState.__redditProPatched) {
+    /** @typedef {History['pushState'] & { __redditProPatched?: boolean }} PatchedHistoryFn */
+    const currentPush = /** @type {PatchedHistoryFn} */ (history.pushState);
+    if (!currentPush.__redditProPatched) {
       const _push = history.pushState.bind(history);
+      /** @type {PatchedHistoryFn} */
       const pushWrapper = function (...args) {
         const res = _push(...args);
         setTimeout(() => window.RedditPro?.Lifecycle?.__onNavigate?.(), 0);
@@ -315,8 +319,10 @@ window.RedditPro.Lifecycle = (function() {
       pushWrapper.__redditProPatched = true;
       history.pushState = pushWrapper;
     }
-    if (!history.replaceState.__redditProPatched) {
+    const currentReplace = /** @type {PatchedHistoryFn} */ (history.replaceState);
+    if (!currentReplace.__redditProPatched) {
       const _replace = history.replaceState.bind(history);
+      /** @type {PatchedHistoryFn} */
       const replaceWrapper = function (...args) {
         const res = _replace(...args);
         setTimeout(() => window.RedditPro?.Lifecycle?.__onNavigate?.(), 0);

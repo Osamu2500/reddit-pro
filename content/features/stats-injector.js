@@ -9,8 +9,12 @@ window.RedditPro.StatsInjector = (function () {
   const pendingPosts = new Map();
   /** @type {Map<string, number>} */
   const retryCounts = new Map();
-  /** @type {WeakMap<Element, { interval?: any, observer?: MutationObserver, timeout?: any }>} */
-  const pendingInjection = new WeakMap();
+  /** @type {Map<Element, { data: any, retries: number }>} */
+  const pendingInjection = new Map();
+  /** @type {ReturnType<typeof setInterval> | null} */
+  let pollInterval = null;
+  const CREDIT_BAR_POLL_MS = 150;
+  const CREDIT_BAR_MAX_RETRIES = 12;
   /** @type {number | null} */
   let fetchTimeout = null;
   let isFlushing = false;
@@ -151,32 +155,41 @@ window.RedditPro.StatsInjector = (function () {
   function waitForCreditBar(postNode, data) {
     if (pendingInjection.has(postNode)) return;
 
-    let retries = 0;
-    const maxRetries = 12;
-    const interval = setInterval(() => {
-      if (!postNode.isConnected || retries++ >= maxRetries) {
+    pendingInjection.set(postNode, { data, retries: 0 });
+    if (pollInterval === null) {
+      pollInterval = setInterval(pollPendingInjections, CREDIT_BAR_POLL_MS);
+    }
+  }
+
+  function pollPendingInjections() {
+    for (const [postNode, entry] of Array.from(pendingInjection.entries())) {
+      if (!postNode.isConnected || entry.retries++ >= CREDIT_BAR_MAX_RETRIES) {
         stopWaiting(postNode);
-        return;
+        continue;
       }
 
       const creditBar = postNode.querySelector('[slot="credit-bar"], shreddit-post-header, header');
       if (creditBar) {
         stopWaiting(postNode);
-        renderStats(postNode, creditBar, data);
+        renderStats(postNode, creditBar, entry.data);
       }
-    }, 150);
+    }
 
-    pendingInjection.set(postNode, { interval });
+    if (pendingInjection.size === 0 && pollInterval !== null) {
+      clearInterval(pollInterval);
+      pollInterval = null;
+    }
   }
 
   /** @param {Element} postNode */
   function stopWaiting(postNode) {
     const pending = pendingInjection.get(postNode);
     if (!pending) return;
-    if (pending.interval) clearInterval(pending.interval);
-    if (pending.observer) pending.observer.disconnect();
-    if (pending.timeout) clearTimeout(pending.timeout);
     pendingInjection.delete(postNode);
+    if (pendingInjection.size === 0 && pollInterval !== null) {
+      clearInterval(pollInterval);
+      pollInterval = null;
+    }
   }
 
   /** @param {Element} postNode @param {Element} creditBar @param {any} data */
