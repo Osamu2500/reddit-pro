@@ -81,7 +81,7 @@ describe('Post card content polish', () => {
 
   it('formats title as a multi-line clamped block box with consistent indentation across all lines', () => {
     const cardsCss = fs.readFileSync(path.resolve(process.cwd(), 'content/styles/cards.css'), 'utf8');
-    expect(cardsCss).toContain('min-height: 58px !important');
+    expect(cardsCss).toContain('min-height: 44px !important');
     expect(cardsCss).toContain('-webkit-line-clamp: 3 !important');
     expect(cardsCss).toContain('word-break: break-word !important');
   });

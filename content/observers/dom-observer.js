@@ -47,6 +47,24 @@ window.RedditPro.DOMObserver = (function () {
       --rpl-button-border-radius: 8px !important;
       border-radius: 8px !important;
     }
+    :host(:is(shreddit-join-button, rpl-join-button)) :is(button, a, [role="button"]) {
+      background: var(--rg-btn-bg, rgba(255, 255, 255, 0.08)) !important;
+      color: var(--rg-text, #f5f6f8) !important;
+      border: 1px solid var(--rg-btn-border, rgba(255, 255, 255, 0.14)) !important;
+      border-radius: 7px !important;
+      height: 24px !important;
+      min-height: 24px !important;
+      padding: 0 10px !important;
+      font-size: 11px !important;
+      font-weight: 600 !important;
+      line-height: 1 !important;
+      box-shadow: none !important;
+    }
+    :host(:is(shreddit-join-button, rpl-join-button)) :is(button, a, [role="button"]):hover {
+      background: rgba(var(--rg-accent-rgb, 255, 69, 0), 0.16) !important;
+      border-color: rgba(var(--rg-accent-rgb, 255, 69, 0), 0.45) !important;
+      color: #fff !important;
+    }
     :host(:is(button, shreddit-join-button, rpl-join-button, shreddit-vote-buttons, vote-buttons, rpl-vote-buttons, shreddit-comment-button, shreddit-crosspost-button, shreddit-repost-button, rpl-crosspost-button, rpl-repost-button, shreddit-post-share-button, shreddit-share-button, rpl-share-button)) {
       overflow: hidden !important;
       border-radius: 8px !important;
@@ -254,11 +272,11 @@ window.RedditPro.DOMObserver = (function () {
         if (post) post.setAttribute('data-rg-has-join', 'true');
         const host = el.closest('faceplate-tracker') || el;
         host.setAttribute('data-rg-join-target', 'true');
-        /** @type {HTMLElement} */ (host).style.setProperty('position', 'absolute', 'important');
-        /** @type {HTMLElement} */ (host).style.setProperty('top', '42px', 'important');
-        /** @type {HTMLElement} */ (host).style.setProperty('right', '12px', 'important');
+        /** @type {HTMLElement} */ (host).style.removeProperty('top');
+        /** @type {HTMLElement} */ (host).style.removeProperty('right');
+        /** @type {HTMLElement} */ (host).style.removeProperty('position');
         /** @type {HTMLElement} */ (host).style.setProperty('z-index', '10', 'important');
-        el.style.setProperty('border-radius', '8px', 'important');
+        el.style.setProperty('border-radius', '7px', 'important');
         el.style.setProperty('overflow', 'hidden', 'important');
       }
 

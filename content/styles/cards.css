@@ -191,8 +191,8 @@ body:not([data-reddit-grid-cols='1'])
   shreddit-post-header,
 body:not([data-reddit-grid-cols='1'])
   shreddit-post[data-rg-has-join='true']::part(credit-bar) {
-  min-height: 58px !important;
-  padding-right: 76px !important;
+  min-height: 44px !important;
+  padding-right: 104px !important;
 }
 
 body[data-reddit-grid-compact='true']
@@ -207,8 +207,8 @@ body[data-reddit-grid-compact='true']
 body[data-reddit-grid-compact='true']
   shreddit-post[data-rg-has-join='true']
   shreddit-post-header {
-  min-height: 52px !important;
-  padding-right: 68px !important;
+  min-height: 38px !important;
+  padding-right: 96px !important;
 }
 
 /* Card internal headers and wrappers: NO internal border-radius, NO borders, NO backgrounds */
@@ -1589,7 +1589,8 @@ body:not([data-reddit-grid-cols='1']) shreddit-post .spoiler-tag {
   right: 12px !important;
 }
 
-/* Modern credit bar Join button: aligned cleanly directly below the three-dots button at top: 42px, right: 12px */
+/* Modern credit bar Join button: sits inline on the same header row right to the left of the three-dots menu
+   so it never floats over or clips the post title. */
 body:not([data-reddit-grid-cols='1']) :is(shreddit-post, article, .Post) :is(
   shreddit-join-button,
   [data-testid='join-button'],
@@ -1608,8 +1609,8 @@ body:not([data-reddit-grid-cols='1']) :is(shreddit-post, article, .Post) facepla
 ),
 body:not([data-reddit-grid-cols='1']) [data-rg-join-target='true'] {
   position: absolute !important;
-  top: 42px !important;
-  right: 12px !important;
+  top: 10px !important;
+  right: 44px !important;
   left: auto !important;
   bottom: auto !important;
   margin: 0 !important;
@@ -1625,6 +1626,28 @@ body:not([data-reddit-grid-cols='1']) [data-rg-join-target='true'] {
   height: 24px !important;
   pointer-events: auto !important;
   transform: none !important;
+}
+
+body:not([data-reddit-grid-cols='1']) [data-rg-join-target='true'] button,
+body:not([data-reddit-grid-cols='1']) :is(shreddit-post, article, .Post) shreddit-join-button button {
+  background: var(--rg-btn-bg, rgba(255, 255, 255, 0.08)) !important;
+  color: var(--rg-text, #f5f6f8) !important;
+  border: 1px solid var(--rg-btn-border, rgba(255, 255, 255, 0.14)) !important;
+  border-radius: 7px !important;
+  height: 24px !important;
+  min-height: 24px !important;
+  padding: 0 10px !important;
+  font-size: 11px !important;
+  font-weight: 600 !important;
+  line-height: 1 !important;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease !important;
+}
+
+body:not([data-reddit-grid-cols='1']) [data-rg-join-target='true'] button:hover,
+body:not([data-reddit-grid-cols='1']) :is(shreddit-post, article, .Post) shreddit-join-button button:hover {
+  background: rgba(var(--rg-accent-rgb, 255, 69, 0), 0.16) !important;
+  border-color: rgba(var(--rg-accent-rgb, 255, 69, 0), 0.45) !important;
+  color: #fff !important;
 }
 
 body[data-reddit-grid-compact='true'] :is(shreddit-post, article, .Post) :is(
@@ -1644,8 +1667,8 @@ body[data-reddit-grid-compact='true'] :is(shreddit-post, article, .Post) facepla
   button[aria-label*='join' i]
 ),
 body[data-reddit-grid-compact='true'] [data-rg-join-target='true'] {
-  top: 36px !important;
-  right: 10px !important;
+  top: 7px !important;
+  right: 40px !important;
   height: 22px !important;
 }
 
