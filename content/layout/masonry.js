@@ -2126,6 +2126,7 @@ window.RedditPro.Masonry = (function () {
       if (!gridItem.hasAttribute('data-rg-stable')) processCard(el, false);
     });
     neutralizeEmptyBreakNodes(feed);
+    geometry.compactAndFillGaps();
     anchorSentinel(feed);
     scheduleAutoAdjust(feed);
   }
@@ -2162,6 +2163,8 @@ window.RedditPro.Masonry = (function () {
     if (resizeQueue.size > 0) {
       flush();
     }
+    neutralizeEmptyBreakNodes(container);
+    geometry.compactAndFillGaps();
     anchorSentinel(container);
   }
 
