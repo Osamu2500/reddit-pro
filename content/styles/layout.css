@@ -506,6 +506,44 @@ body:not([data-reddit-grid-cols='1']):not(.rg-page-post):not(.rg-page-wiki):not(
   box-sizing: border-box !important;
 }
 
+/* CRITICAL: Never apply multi-column grid to a wrapper that CONTAINS <shreddit-feed>
+   (e.g. <custom-feed> wrapping <shreddit-feed>), or you get a nested 4×4 = 16-column squish! */
+body:not([data-reddit-grid-cols='1']):not(.rg-page-post):not(.rg-page-wiki):not(.rg-page-about):not(
+    .rg-page-submit
+  ):not(.rg-page-notifications):not(.rg-page-messages):not(.rg-page-settings):not(.rg-page-mod):not(
+    .rg-page-standalone
+  )
+  :is(
+    shreddit-custom-feed,
+    custom-feed,
+    shreddit-profile-feed,
+    profile-feed,
+    shreddit-user-feed,
+    [data-testid='post-list'],
+    [data-testid='profile-feed'],
+    [data-testid='search-results']
+  ):has(shreddit-feed) {
+  display: block !important;
+  grid-template-columns: none !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+  box-sizing: border-box !important;
+}
+
+/* Force <shreddit-feed> itself to ALWAYS span full width even inside any grid ancestor */
+body:not([data-reddit-grid-cols='1']):not(.rg-page-post):not(.rg-page-wiki):not(.rg-page-about):not(
+    .rg-page-submit
+  ):not(.rg-page-notifications):not(.rg-page-messages):not(.rg-page-settings):not(.rg-page-mod):not(
+    .rg-page-standalone
+  )
+  shreddit-feed {
+  grid-column: 1 / -1 !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+}
+
 /* =====================================================================
    FEED GRID CONTAINERS
    ===================================================================== */
@@ -516,16 +554,18 @@ body:not([data-reddit-grid-cols='1']):not(.rg-page-post):not(.rg-page-wiki):not(
   )
   :is(
     shreddit-feed,
-    shreddit-profile-feed,
-    profile-feed,
-    shreddit-user-feed,
-    shreddit-custom-feed,
-    custom-feed,
-    [data-testid='post-list'],
-    [data-testid='profile-feed'],
-    [data-testid='search-results'],
-    main > div:has(> shreddit-post),
-    main > div:has(> article)
+    :is(
+      shreddit-profile-feed,
+      profile-feed,
+      shreddit-user-feed,
+      shreddit-custom-feed,
+      custom-feed,
+      [data-testid='post-list'],
+      [data-testid='profile-feed'],
+      [data-testid='search-results'],
+      main > div:has(> shreddit-post),
+      main > div:has(> article)
+    ):not(:has(shreddit-feed))
   ) {
   display: grid !important;
   grid-template-columns: repeat(var(--reddit-cols, 3), minmax(0, 1fr)) !important;

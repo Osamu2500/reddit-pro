@@ -2058,6 +2058,13 @@ window.RedditPro.Masonry = (function () {
     if (settings.columns === '1' || !settings.masonry) return;
 
     document.querySelectorAll(GRID_CONTAINERS).forEach((container) => {
+      // Skip wrapper containers (e.g. <custom-feed>) that contain an inner <shreddit-feed>
+      if (
+        container.tagName.toLowerCase() !== 'shreddit-feed' &&
+        container.querySelector?.('shreddit-feed')
+      ) {
+        return;
+      }
       const firstPost = container.querySelector(POST_SELECTORS);
       let currentHeaderTrack = 1;
       let totalHeaderHeight = 0;
