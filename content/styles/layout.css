@@ -244,7 +244,7 @@ body:not([data-reddit-grid-cols='1'])
     div:has(> :is(.subgrid-container, [class*='subgrid-container'], #subgrid-container))
   ):not(shreddit-app) {
   display: grid !important;
-  grid-template-columns: var(--reddit-sidebar-width, 0px) minmax(0, 1fr) !important;
+  grid-template-columns: auto minmax(0, 1fr) !important;
   max-width: 100vw !important;
   width: 100% !important;
   box-sizing: border-box !important;
@@ -275,8 +275,10 @@ body[data-reddit-grid-hide-sidebar='true']
   grid-template-columns: 0px 1fr !important;
 }
 
-/* Left sidebar strictly occupies column 1 with fixed/sticky clearance */
-body:not([data-reddit-grid-cols='1'])
+/* Left sidebar strictly occupies column 1 with fixed/sticky clearance.
+   When Hide Sidebar is OFF, let Reddit control its own expanded/collapsed width
+   so the :root 0px default never crushes the sidebar to 0px. */
+body:not([data-reddit-grid-cols='1']):not([data-reddit-grid-hide-sidebar='true'])
   :is(
     #left-sidebar-container,
     #left-sidebar,
@@ -288,9 +290,9 @@ body:not([data-reddit-grid-cols='1'])
     shreddit-sidebar-nav
   ) {
   grid-column: 1 !important;
-  width: var(--reddit-sidebar-width, 56px) !important;
-  min-width: var(--reddit-sidebar-width, 56px) !important;
-  max-width: var(--reddit-sidebar-width, 56px) !important;
+  width: auto !important;
+  min-width: 0 !important;
+  max-width: 272px !important;
   box-sizing: border-box !important;
   flex-shrink: 0 !important;
   z-index: 10 !important;

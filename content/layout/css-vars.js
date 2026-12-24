@@ -42,6 +42,8 @@ window.RedditPro.CSSVars = (function () {
     if (settings.hideSidebar) {
       body.style.setProperty('--reddit-sidebar-width', '0px');
     } else {
+      // Clear any stale 0px lock from when Hide Sidebar was ON so natural width can be measured
+      body.style.removeProperty('--reddit-sidebar-width');
       window.RedditPro.Masonry?.observeSidebarContainer?.();
     }
 

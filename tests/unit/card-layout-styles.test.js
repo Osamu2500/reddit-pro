@@ -96,6 +96,14 @@ describe('Post card content polish', () => {
     expect(themeCss).toContain('z-index: 99999 !important');
   });
 
+  it('does not crush the left sidebar to 0px when Hide Sidebar is turned off', () => {
+    expect(layoutCss).toContain(
+      "body:not([data-reddit-grid-cols='1']):not([data-reddit-grid-hide-sidebar='true'])"
+    );
+    expect(layoutCss).toContain('grid-template-columns: auto minmax(0, 1fr) !important;');
+    expect(layoutCss).toContain('max-width: 272px !important;');
+  });
+
   it('never hides faceplate-partial or shreddit-async-loader wrappers that contain posts when new batches load', () => {
     expect(layoutCss).toContain(
       "faceplate-batch:has(~ faceplate-batch) :is(faceplate-partial, shreddit-async-loader):not(:has(shreddit-post, article, .Post))"

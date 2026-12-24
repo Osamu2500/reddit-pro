@@ -1040,6 +1040,10 @@ window.RedditPro.Masonry = (function () {
       sidebarObserver.observe(sidebar);
     }
 
+    // Clear any stale inline 0px before measuring so the sidebar's true rendered width is read
+    if (document.body?.style.getPropertyValue('--reddit-sidebar-width') === '0px') {
+      document.body.style.removeProperty('--reddit-sidebar-width');
+    }
     const rect = sidebar.getBoundingClientRect();
     if (document.body) {
       document.body.style.setProperty(
